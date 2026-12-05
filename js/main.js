@@ -250,7 +250,8 @@
                     return input;
                 };
                 const start = addInput(translate('Start'), 'start', 'datetime-local', localValue(entry.start_ts));
-                const end = addInput(translate('End'), 'end', 'datetime-local', localValue(entry.end_ts || now));
+                const end = addInput(translate('End'), 'end', 'datetime-local', entry.end_ts ? localValue(entry.end_ts) : '');
+                if (!entry.end_ts) end.required = false;
                 if (entry.type === 'project') {
                     const wrapper = document.createElement('label');
                     wrapper.className = 'worktracker-field';
@@ -289,21 +290,24 @@
                     save.disabled = true;
                     try {
                         const startTs = Math.floor(new Date(start.value).getTime() / 1000);
-                        const endTs = Math.floor(new Date(end.value).getTime() / 1000);
-                        if (!Number.isFinite(startTs) || !Number.isFinite(endTs) || endTs <= startTs) {
+                        const endTs = end.value ? Math.floor(new Date(end.value).getTime() / 1000) : null;
+                        if (!Number.isFinite(startTs) || (endTs !== null && (!Number.isFinite(endTs) || endTs <= startTs))) {
                             throw new Error(translate('End must be after start.'));
+                        }
+                        if (endTs === null && entry.end_ts !== null) {
+                            throw new Error('Nur ein bereits laufender Eintrag kann ohne Endzeit gespeichert werden.');
                         }
                         const payload = { start_ts: startTs, end_ts: endTs };
                         if (entry.type === 'project') {
                             payload.project_id = Number(editor.querySelector('[name="project_id"]').value);
                         }
                         await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'PUT', payload);
-                        const verifyTo = endTs + 1;
+                        const verifyTo = (endTs === null ? Math.floor(Date.now() / 1000) : endTs) + 1;
                         const verifiedEntries = await request('entries?from=' + startTs + '&to=' + verifyTo);
                         const savedEntry = verifiedEntries.find(item => Number(item.id) === Number(entry.id) && item.type === entry.type);
                         if (!savedEntry
                             || Number(savedEntry.start_ts) !== startTs
-                            || Number(savedEntry.end_ts) !== endTs
+                            || (endTs === null ? savedEntry.end_ts !== null : Number(savedEntry.end_ts) !== endTs)
                             || (entry.type === 'project' && Number(savedEntry.project_id) !== Number(payload.project_id))) {
                             throw new Error('Die gespeicherten Werte konnten nach dem Speichern nicht bestätigt werden.');
                         }
@@ -331,10 +335,9 @@
                 }
             });
             if (!entry.end_ts) {
-                edit.disabled = true;
                 remove.disabled = true;
-                edit.title = translate('Stop the running interval before editing it.');
                 remove.title = translate('A running interval cannot be deleted here.');
+                edit.title = 'Laufenden Eintrag bearbeiten; die Zeit bleibt weiterhin offen.';
             }
             actions.append(edit, remove);
             row.append(details, actions);
@@ -483,17 +486,32 @@
 
             root.replaceChildren();
 
-            const overview = section('Heute');
-            const dateLabel = document.createElement('label');
-            dateLabel.className = 'worktracker-field worktracker-day-picker';
-            const dateCaption = document.createElement('span');
-            dateCaption.textContent = 'Tag auswählen';
+            const overview = document.createElement('section');
+            overview.className = 'worktracker-section worktracker-overview';
+            const dateNavigation = document.createElement('div');
+            dateNavigation.className = 'worktracker-date-navigation';
             const dayInput = document.createElement('input');
             dayInput.type = 'date';
             dayInput.id = 'worktracker-day-picker';
             dayInput.name = 'selected_day';
+            dayInput.setAttribute('aria-label', 'Tag auswählen');
             dayInput.value = dateInputValue(new Date());
-            dateLabel.append(dateCaption, dayInput);
+            const shiftDay = (amount) => {
+                const [year, month, day] = dayInput.value.split('-').map(Number);
+                dayInput.value = dateInputValue(new Date(year, month - 1, day + amount));
+                return renderSelectedDay(dayInput.value);
+            };
+            const previousDay = document.createElement('button');
+            previousDay.type = 'button';
+            previousDay.className = 'worktracker-button worktracker-date-arrow';
+            previousDay.textContent = '‹';
+            previousDay.setAttribute('aria-label', 'Vorheriger Tag');
+            const nextDay = document.createElement('button');
+            nextDay.type = 'button';
+            nextDay.className = 'worktracker-button worktracker-date-arrow';
+            nextDay.textContent = '›';
+            nextDay.setAttribute('aria-label', 'Nächster Tag');
+            dateNavigation.append(previousDay, dayInput, nextDay);
 
             const daySummary = document.createElement('div');
             daySummary.className = 'worktracker-day-summary';
@@ -513,7 +531,7 @@
             overview.append(dateLabel, daySummary, controls);
             root.append(overview);
 
-            const projectTimeSection = section('Heutige Projektzeiten');
+            const projectTimeSection = section('Projektzeiten');
             const projectTimeList = document.createElement('div');
             projectTimeList.className = 'worktracker-report-list';
             projectTimeSection.append(projectTimeList);
@@ -533,6 +551,7 @@
                 row.append(name, time);
                 container.append(row);
             };
+            const roundQuarterHour = seconds => seconds <= 0 ? 0 : Math.floor((seconds + 450) / 900) * 900;
             const renderSelectedDay = async selectedDate => {
                 const [year, month, day] = selectedDate.split('-').map(Number);
                 const from = Math.floor(new Date(year, month - 1, day).getTime() / 1000);
@@ -589,7 +608,9 @@
                     const name = document.createElement('span');
                     name.textContent = project.name;
                     const duration = document.createElement('strong');
-                    duration.textContent = formatSeconds(project.seconds);
+                    duration.className = 'worktracker-project-time-value';
+                    duration.textContent = formatSeconds(project.seconds) + ' / ' + formatSeconds(roundQuarterHour(project.seconds));
+                    duration.title = 'Tatsächlich / gerundet';
                     row.append(name, duration);
                     projectTimeList.append(row);
                 });
@@ -600,16 +621,24 @@
                     projectTimeList.append(empty);
                 }
             };
-            dayInput.addEventListener('change', async () => {
+            const navigateDay = async action => {
+                previousDay.disabled = true;
+                nextDay.disabled = true;
                 dayInput.disabled = true;
                 try {
-                    await renderSelectedDay(dayInput.value);
+                    await action();
+                    clearMessage();
                 } catch (error) {
                     showMessage(error.message || 'Der ausgewählte Tag konnte nicht geladen werden.', true);
                 } finally {
+                    previousDay.disabled = false;
+                    nextDay.disabled = false;
                     dayInput.disabled = false;
                 }
-            });
+            };
+            previousDay.addEventListener('click', () => navigateDay(() => shiftDay(-1)));
+            nextDay.addEventListener('click', () => navigateDay(() => shiftDay(1)));
+            dayInput.addEventListener('change', () => navigateDay(() => renderSelectedDay(dayInput.value)));
             await renderSelectedDay(dayInput.value);
 
             const projectSection = section(translate('Project management'));
