@@ -43,48 +43,16 @@
         return data;
     }
 
-    function formatDate(date) {
-        return date.toLocaleDateString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' });
-    }
-
     function dateInputValue(date) {
         const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
         return local.toISOString().slice(0, 10);
     }
 
-    function reportDuration(entries, type, from, to, now) {
-        return entries.filter(entry => entry.type === type).reduce((sum, entry) => {
-            const start = Math.max(from, Number(entry.start_ts));
-            const end = Math.min(to, Number(entry.end_ts ?? now));
-            return sum + Math.max(0, end - start);
-        }, 0);
-    }
-
-    function roundQuarterHour(seconds) {
-        return seconds <= 0 ? 0 : Math.floor((seconds + 450) / 900) * 900;
-    }
-
-    function roundEntriesByDay(entries, type, from, to, now, groupByProject = false) {
-        const buckets = new Map();
-        entries.filter(entry => entry.type === type).forEach(entry => {
-            let cursor = Math.max(from, Number(entry.start_ts));
-            const end = Math.min(to, Number(entry.end_ts ?? now));
-            while (cursor < end) {
-                const date = new Date(cursor * 1000);
-                const nextDay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime() / 1000;
-                const partEnd = Math.min(end, nextDay);
-                const day = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
-                const key = (groupByProject ? String(entry.project_id) + '|' : '') + day;
-                buckets.set(key, (buckets.get(key) || 0) + partEnd - cursor);
-                cursor = partEnd;
-            }
-        });
-        return [...buckets.values()].reduce((sum, seconds) => sum + roundQuarterHour(seconds), 0);
-    }
-
     async function renderReport(container, fromDate, toDate, projects = []) {
-        const from = new Date(fromDate + 'T00:00:00').getTime() / 1000;
-        const to = new Date(toDate + 'T00:00:00').getTime() / 1000 + 86400;
+        const [fromYear, fromMonth, fromDay] = fromDate.split('-').map(Number);
+        const [toYear, toMonth, toDay] = toDate.split('-').map(Number);
+        const from = new Date(fromYear, fromMonth - 1, fromDay).getTime() / 1000;
+        const to = new Date(toYear, toMonth - 1, toDay + 1).getTime() / 1000;
         if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
             throw new Error(translate('Please select a valid reporting period.'));
         }
