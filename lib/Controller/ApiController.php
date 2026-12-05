@@ -12,6 +12,7 @@ use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
+use Psr\Log\LoggerInterface;
 
 class ApiController extends Controller {
     public function __construct(
@@ -22,6 +23,7 @@ class ApiController extends Controller {
         private ProjectService $projectService,
         private EntryService $entryService,
         private ExportService $exportService,
+        private LoggerInterface $logger,
     ) {
         parent::__construct($appName, $request);
     }
@@ -140,6 +142,13 @@ class ApiController extends Controller {
         } catch (\InvalidArgumentException|\DomainException $e) {
             return new JSONResponse(['error' => $e->getMessage()], 400);
         } catch (\Throwable $e) {
+            $this->logger->error('Failed to update time entry.', [
+                'app' => 'worktracker',
+                'userId' => $this->userSession->getUser()?->getUID(),
+                'entryType' => $type,
+                'entryId' => $id,
+                'exception' => $e,
+            ]);
             return new JSONResponse(['error' => 'Die Zeitbuchung konnte nicht gespeichert werden.'], 500);
         }
     }
