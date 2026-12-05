@@ -81,3 +81,51 @@ body:has(#worktracker-app) #app-content-vue {
 .worktracker-entries-header h3 { margin: 0; }
 .worktracker-entry-creator { margin: 10px 0 14px; }
 .worktracker-entry-creator [hidden] { display: none !important; }
+
+
+/* Daily time overview with a compact date picker and clock-time rows. */
+#worktracker-app .worktracker-day-picker {
+    max-width: 230px;
+    margin: 0 0 10px;
+}
+#worktracker-app .worktracker-day-picker input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+    border: 1px solid #bbb;
+    border-radius: 5px;
+    background: #fff;
+    color: #222;
+    font: inherit;
+}
+.worktracker-day-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 8px 0;
+}
+.worktracker-day-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 7px 10px;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    background: #fff;
+    color: #222;
+    font-variant-numeric: tabular-nums;
+}
+.worktracker-day-line span {
+    text-align: right;
+}
+@media(max-width:700px) {
+    .worktracker-day-line {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 3px;
+    }
+    .worktracker-day-line span {
+        text-align: left;
+    }
+}

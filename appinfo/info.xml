@@ -4,7 +4,7 @@
   <name>Work Tracker</name>
   <summary>Arbeitszeit, Pausen und Projektzeiten erfassen</summary>
   <description>Mehrbenutzerfähige Arbeitszeit- und Projektzeiterfassung mit Dashboard-Widget, Auswertungen und Export.</description>
-  <version>1.0.5</version>
+  <version>1.0.6</version>
   <licence>agpl</licence>
   <author>rankerson</author>
   <namespace>WorkTracker</namespace>
@@ -13,7 +13,7 @@
   <bugs>https://github.com/rankerson/nextcloud-worktracker/issues</bugs>
   <repository type="git">https://github.com/rankerson/nextcloud-worktracker</repository>
   <dependencies>
-    <nextcloud min-version="35" max-version="999"/>
+    <nextcloud min-version="35"/>
     <php min-version="8.1"/>
   </dependencies>
   <navigations>
