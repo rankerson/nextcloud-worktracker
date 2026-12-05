@@ -48,7 +48,7 @@
         return local.toISOString().slice(0, 10);
     }
 
-    async function renderReport(container, fromDate, toDate, projects = []) {
+    async function renderExport(container, fromDate, toDate) {
         const [fromYear, fromMonth, fromDay] = fromDate.split('-').map(Number);
         const [toYear, toMonth, toDay] = toDate.split('-').map(Number);
         const from = new Date(fromYear, fromMonth - 1, fromDay).getTime() / 1000;
@@ -57,13 +57,7 @@
             throw new Error(translate('Please select a valid reporting period.'));
         }
 
-        const entries = await request('entries?from=' + Math.floor(from) + '&to=' + Math.floor(to));
-        const now = Math.floor(Date.now() / 1000);
         container.replaceChildren();
-
-        const exportHeading = document.createElement('h3');
-        exportHeading.textContent = translate('Export');
-        container.append(exportHeading);
         const exports = document.createElement('div');
         exports.className = 'worktracker-controls';
         [
@@ -79,16 +73,26 @@
             exports.append(link);
         });
         container.append(exports);
+    }
+
+    async function renderEntries(container, selectedDate, projects = []) {
+        const [year, month, day] = selectedDate.split('-').map(Number);
+        const from = new Date(year, month - 1, day).getTime() / 1000;
+        const to = new Date(year, month - 1, day + 1).getTime() / 1000;
+        if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+            throw new Error('Bitte ein gültiges Datum auswählen.');
+        }
+
+        const entries = await request('entries?from=' + Math.floor(from) + '&to=' + Math.floor(to));
+        container.replaceChildren();
 
         const entriesHeader = document.createElement('div');
         entriesHeader.className = 'worktracker-entries-header';
-        const entriesHeading = document.createElement('h3');
-        entriesHeading.textContent = translate('Recorded entries');
         const addEntry = document.createElement('button');
         addEntry.type = 'button';
         addEntry.className = 'worktracker-button';
         addEntry.textContent = translate('Add time entry');
-        entriesHeader.append(entriesHeading, addEntry);
+        entriesHeader.append(addEntry);
         container.append(entriesHeader);
 
         const entryList = document.createElement('div');
@@ -193,7 +197,7 @@
                         if (!payload.project_id) throw new Error(translate('Please select a project.'));
                     }
                     await request('entries', 'POST', payload);
-                    await renderReport(container, fromDate, toDate, projects);
+                    await renderEntries(container, selectedDate, projects);
                 } catch (error) {
                     showMessage(error.message || translate('Could not create entry'), true);
                     save.disabled = false;
@@ -311,7 +315,7 @@
                             || (entry.type === 'project' && Number(savedEntry.project_id) !== Number(payload.project_id))) {
                             throw new Error('Die gespeicherten Werte konnten nach dem Speichern nicht bestätigt werden.');
                         }
-                        await renderReport(container, fromDate, toDate, projects);
+                        await renderEntries(container, selectedDate, projects);
                         showMessage('Eintrag erfolgreich gespeichert.');
                     } catch (error) {
                         showMessage(error.message || translate('Could not update entry'), true);
@@ -328,7 +332,7 @@
                 remove.disabled = true;
                 try {
                     await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'DELETE');
-                    await renderReport(container, fromDate, toDate, projects);
+                    await renderEntries(container, selectedDate, projects);
                     showMessage('Eintrag erfolgreich gelöscht.');
                 } catch (error) {
                     showMessage(error.message || translate('Could not delete entry'), true);
@@ -347,7 +351,7 @@
         if (entries.length === 0) {
             const empty = document.createElement('p');
             empty.className = 'worktracker-empty';
-            empty.textContent = translate('No entries in this period.');
+            empty.textContent = 'Keine Einträge für diesen Tag.';
             entryList.append(empty);
         }
         container.append(entryList);
@@ -500,7 +504,7 @@
             const shiftDay = (amount) => {
                 const [year, month, day] = dayInput.value.split('-').map(Number);
                 dayInput.value = dateInputValue(new Date(year, month - 1, day + amount));
-                return renderSelectedDay(dayInput.value);
+                return refreshSelectedDay(dayInput.value);
             };
             const previousDay = document.createElement('button');
             previousDay.type = 'button';
@@ -639,9 +643,13 @@
             };
             previousDay.addEventListener('click', () => navigateDay(() => shiftDay(-1)));
             nextDay.addEventListener('click', () => navigateDay(() => shiftDay(1)));
-            dayInput.addEventListener('change', () => navigateDay(() => renderSelectedDay(dayInput.value)));
-            await renderSelectedDay(dayInput.value);
-
+            dayInput.addEventListener('change', () => navigateDay(() => refreshSelectedDay(dayInput.value)));
+            const refreshSelectedDay = async selectedDate => {
+                await Promise.all([
+                    renderSelectedDay(selectedDate),
+                    renderEntries(entriesContent, selectedDate, projects),
+                ]);
+            };
             const projectSection = section(translate('Project management'));
             const addProject = makeButton(translate('New project'), () => {
                 projectSection.append(projectForm());
@@ -707,7 +715,13 @@
             }
             root.append(projectSection);
 
-            const reportSection = section(translate('Reporting & export'));
+            const entriesSection = section('Einträge');
+            const entriesContent = document.createElement('div');
+            entriesSection.append(entriesContent);
+            root.append(entriesSection);
+            await refreshSelectedDay(dayInput.value);
+
+            const reportSection = section('Export');
             const reportFilters = document.createElement('div');
             reportFilters.className = 'worktracker-report-filters';
             const fromLabel = document.createElement('label');
@@ -718,7 +732,8 @@
             fromInput.type = 'date';
             fromInput.id = 'worktracker-report-from';
             fromInput.name = 'from';
-            fromInput.value = dateInputValue(new Date());
+            const today = new Date();
+            fromInput.value = dateInputValue(new Date(today.getFullYear(), today.getMonth(), 1));
             fromLabel.append(fromCaption, fromInput);
             const toLabel = document.createElement('label');
             toLabel.className = 'worktracker-field';
@@ -751,7 +766,7 @@
                 reportFeedback.hidden = true;
                 reportFeedback.textContent = '';
                 try {
-                    await renderReport(reportContent, fromInput.value, toInput.value, projects);
+                    await renderExport(reportContent, fromInput.value, toInput.value);
                 } catch (error) {
                     reportFeedback.className = 'worktracker-notice error worktracker-report-feedback';
                     reportFeedback.textContent = error.message || translate('Could not load report');
@@ -763,7 +778,7 @@
             showReport.addEventListener('click', runReport);
 
             root.append(reportSection);
-            await renderReport(reportContent, fromInput.value, toInput.value, projects);
+            await renderExport(reportContent, fromInput.value, toInput.value);
 
             const updated = document.createElement('p');
             updated.className = 'worktracker-updated';
