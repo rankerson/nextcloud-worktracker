@@ -119,7 +119,7 @@ class EntryService {
         ) {
             throw new \RuntimeException('Die Zeitbuchung konnte nicht zuverlässig gespeichert werden.');
         }
-        if ($type === 'pause' && (int)$updated['rounded_seconds'] !== TimeMath::roundToQuarterHour($end - $start)) {
+        if ($type === 'pause' && $end !== null && (int)$updated['rounded_seconds'] !== TimeMath::roundToQuarterHour($end - $start)) {
             throw new \RuntimeException('Die gerundete Pausenzeit konnte nicht zuverlässig gespeichert werden.');
         }
 
