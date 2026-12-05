@@ -49,9 +49,9 @@ class TimeTrackingService {
     }
 
     public function startProject(string $uid, int $projectId): void {
-        if (!$this->getOpen('worktracker_work', $uid)) {
-            throw new \DomainException('Projektzeit kann nur während der Arbeitszeit gestartet werden.');
-        }
+        // A project can be the first action of a workday. In that case,
+        // starting it also opens the corresponding work interval.
+        $work = $this->getOpen('worktracker_work', $uid);
         $project = $this->getAccessibleProject($uid, $projectId);
         if (!$project) {
             throw new \DomainException('Projekt nicht gefunden oder nicht freigegeben.');
@@ -63,6 +63,9 @@ class TimeTrackingService {
         }
 
         // Starting a project resumes work from a pause and switches any previous project.
+        if ($work === null) {
+            $this->insertInterval('worktracker_work', $uid);
+        }
         $this->closeOpen('worktracker_pauses', $uid);
         $this->closeOpen('worktracker_project_times', $uid);
         $qb = $this->db->getQueryBuilder();
