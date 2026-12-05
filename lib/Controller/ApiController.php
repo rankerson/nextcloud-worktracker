@@ -139,6 +139,8 @@ class ApiController extends Controller {
             return new JSONResponse(['success' => true]);
         } catch (\InvalidArgumentException|\DomainException $e) {
             return new JSONResponse(['error' => $e->getMessage()], 400);
+        } catch (\Throwable $e) {
+            return new JSONResponse(['error' => 'Die Zeitbuchung konnte nicht gespeichert werden.'], 500);
         }
     }
 
