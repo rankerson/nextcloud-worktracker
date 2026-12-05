@@ -6,7 +6,7 @@ A multi-user time tracking app for Nextcloud 35+ with dashboard widget, project 
 
 The canonical development branch is `main`. The current repository contains the initial application scaffold and core time-tracking services. The GitHub Actions workflow checks PHP syntax and runs the PHPUnit unit tests.
 
-**Important:** The current code is not yet production-ready. In particular, the dashboard integration, API coverage, correction validation, reporting and full end-to-end behavior still need integration testing against a real Nextcloud AIO instance. Do not install it on a production instance yet.
+**Testing note:** Automated syntax and unit tests do not replace integration testing against a real Nextcloud AIO instance. In particular, verify dashboard rendering, live-entry corrections, reports and exports after each release.
 
 ## Requirements
 
@@ -14,7 +14,8 @@ The canonical development branch is `main`. The current repository contains the 
 - Dashboard controls for work start/stop, pauses and project start/stop.
 - Dashboard and app page show daily start/end clock times and individual pauses; the app page supports selecting a historical day.
 - A project can be started directly; this also starts the work interval when none is running.
-- Recorded entries can be edited with server-side persistence verification and explicit success/error feedback.
+- Recorded entries can be edited and deleted with server-side ownership checks and explicit success/error feedback. Running intervals can be corrected without closing them.
+- Daily project totals show exact and rounded durations side by side; the app page provides previous/next-day navigation.
 - Starting a project automatically ends an active pause and stops the previously active project.
 - Project time is only recorded inside working intervals.
 - Multiple pauses per day; pauses can be entered and corrected individually with start/end timestamps.
