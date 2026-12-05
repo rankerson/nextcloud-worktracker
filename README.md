@@ -4,7 +4,7 @@ A multi-user time tracking app for Nextcloud 35+ with dashboard widget, project 
 
 ## Development status
 
-The canonical development branch is `main`. The current repository contains the initial application scaffold and core time-tracking services. The GitHub Actions workflow checks PHP syntax and runs the PHPUnit unit tests.
+The canonical development branch is `main`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP, JavaScript and shell syntax and runs the PHPUnit unit tests.
 
 **Testing note:** Automated syntax and unit tests do not replace integration testing against a real Nextcloud AIO instance. In particular, verify dashboard rendering, live-entry corrections, reports and exports after each release.
 
