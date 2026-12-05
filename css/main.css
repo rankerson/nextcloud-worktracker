@@ -131,9 +131,10 @@ body:has(#worktracker-app) #app-content-vue {
 }
 
 /* Wider, full-height app surface while retaining Nextcloud's native scrolling. */
+body:has(#worktracker-app) #content,
+body:has(#worktracker-app) #content-vue,
 body:has(#worktracker-app) #app-content,
-body:has(#worktracker-app) #app-content-vue,
-body:has(#worktracker-app) #content-vue {
+body:has(#worktracker-app) #app-content-vue {
     background:#fff;
 }
 #worktracker-app.section {
