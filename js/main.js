@@ -330,14 +330,16 @@
                             payload.project_id = Number(editor.querySelector('[name="project_id"]').value);
                         }
                         await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'PUT', payload);
-                        const refreshedEntries = await renderReport(container, fromDate, toDate, projects);
-                        const savedEntry = refreshedEntries.find(item => Number(item.id) === Number(entry.id) && item.type === entry.type);
+                        const verifyTo = endTs + 1;
+                        const verifiedEntries = await request('entries?from=' + startTs + '&to=' + verifyTo);
+                        const savedEntry = verifiedEntries.find(item => Number(item.id) === Number(entry.id) && item.type === entry.type);
                         if (!savedEntry
                             || Number(savedEntry.start_ts) !== startTs
                             || Number(savedEntry.end_ts) !== endTs
                             || (entry.type === 'project' && Number(savedEntry.project_id) !== Number(payload.project_id))) {
                             throw new Error('Die gespeicherten Werte konnten nach dem Speichern nicht bestätigt werden.');
                         }
+                        await renderReport(container, fromDate, toDate, projects);
                         showMessage('Eintrag erfolgreich gespeichert.');
                     } catch (error) {
                         showMessage(error.message || translate('Could not update entry'), true);
