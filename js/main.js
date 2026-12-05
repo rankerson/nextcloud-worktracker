@@ -91,89 +91,7 @@
 
         const entries = await request('entries?from=' + Math.floor(from) + '&to=' + Math.floor(to));
         const now = Math.floor(Date.now() / 1000);
-        const work = reportDuration(entries, 'work', from, to, now);
-        const pause = reportDuration(entries, 'pause', from, to, now);
-        const project = reportDuration(entries, 'project', from, to, now);
-        const workRounded = roundEntriesByDay(entries, 'work', from, to, now);
-        const pauseRounded = entries.filter(entry => entry.type === 'pause').reduce((sum, entry) => {
-            const start = Math.max(from, Number(entry.start_ts));
-            const end = Math.min(to, Number(entry.end_ts ?? now));
-            return sum + (end > start ? roundQuarterHour(end - start) : 0);
-        }, 0);
-        const projectRounded = roundEntriesByDay(entries, 'project', from, to, now, true);
-
         container.replaceChildren();
-        const totals = document.createElement('div');
-        totals.className = 'worktracker-metrics';
-        [
-            [translate('Gross working time'), work, workRounded],
-            [translate('Break time'), pause, pauseRounded],
-            [translate('Project time'), project, projectRounded],
-        ].forEach(([label, exact, rounded]) => {
-            const metric = document.createElement('div');
-            metric.className = 'worktracker-metric';
-            const caption = document.createElement('span');
-            caption.textContent = label;
-            const value = document.createElement('strong');
-            value.textContent = formatSeconds(exact);
-            const roundedValue = document.createElement('small');
-            roundedValue.textContent = translate('Rounded') + ': ' + formatSeconds(rounded);
-            roundedValue.className = 'worktracker-rounded';
-            metric.append(caption, value, roundedValue);
-            totals.append(metric);
-        });
-        container.append(totals);
-
-        const byProject = new Map();
-        const byProjectRoundedDaily = new Map();
-        entries.filter(entry => entry.type === 'project').forEach(entry => {
-            const start = Math.max(from, Number(entry.start_ts));
-            const end = Math.min(to, Number(entry.end_ts ?? now));
-            const seconds = Math.max(0, end - start);
-            const name = entry.project_name || translate('Unknown project');
-            byProject.set(name, (byProject.get(name) || 0) + seconds);
-            let cursor = start;
-            while (cursor < end) {
-                const date = new Date(cursor * 1000);
-                const nextDay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime() / 1000;
-                const partEnd = Math.min(end, nextDay);
-                const day = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
-                const key = name + '|' + day;
-                byProjectRoundedDaily.set(key, (byProjectRoundedDaily.get(key) || 0) + partEnd - cursor);
-                cursor = partEnd;
-            }
-        });
-        const projectHeading = document.createElement('h3');
-        projectHeading.textContent = translate('Time by project');
-        container.append(projectHeading);
-        if (byProject.size === 0) {
-            const empty = document.createElement('p');
-            empty.className = 'worktracker-empty';
-            empty.textContent = translate('No project time recorded in this period.');
-            container.append(empty);
-        } else {
-            const list = document.createElement('div');
-            list.className = 'worktracker-report-list';
-            [...byProject.entries()].sort((a, b) => b[1] - a[1]).forEach(([name, seconds]) => {
-                const row = document.createElement('div');
-                row.className = 'worktracker-report-row';
-                const project = document.createElement('span');
-                project.textContent = name;
-                const duration = document.createElement('div');
-                duration.className = 'worktracker-dual-time';
-                const exactValue = document.createElement('strong');
-                exactValue.textContent = formatSeconds(seconds);
-                const roundedValue = document.createElement('small');
-                const rounded = [...byProjectRoundedDaily.entries()]
-                    .filter(([key]) => key.startsWith(name + '|'))
-                    .reduce((sum, [, value]) => sum + roundQuarterHour(value), 0);
-                roundedValue.textContent = translate('Rounded') + ': ' + formatSeconds(rounded);
-                duration.append(exactValue, roundedValue);
-                row.append(project, duration);
-                list.append(row);
-            });
-            container.append(list);
-        }
 
         const exportHeading = document.createElement('h3');
         exportHeading.textContent = translate('Export');
@@ -412,7 +330,15 @@
                             payload.project_id = Number(editor.querySelector('[name="project_id"]').value);
                         }
                         await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'PUT', payload);
-                        await renderReport(container, fromDate, toDate, projects);
+                        const refreshedEntries = await renderReport(container, fromDate, toDate, projects);
+                        const savedEntry = refreshedEntries.find(item => Number(item.id) === Number(entry.id) && item.type === entry.type);
+                        if (!savedEntry
+                            || Number(savedEntry.start_ts) !== startTs
+                            || Number(savedEntry.end_ts) !== endTs
+                            || (entry.type === 'project' && Number(savedEntry.project_id) !== Number(payload.project_id))) {
+                            throw new Error('Die gespeicherten Werte konnten nach dem Speichern nicht bestätigt werden.');
+                        }
+                        showMessage('Eintrag erfolgreich gespeichert.');
                     } catch (error) {
                         showMessage(error.message || translate('Could not update entry'), true);
                         save.disabled = false;
@@ -451,6 +377,7 @@
             entryList.append(empty);
         }
         container.append(entryList);
+        return entries;
     }
 
     function formatSeconds(value) {
@@ -586,34 +513,20 @@
 
             root.replaceChildren();
 
-            const overview = section(translate('Today'));
-            const metrics = document.createElement('div');
-            metrics.className = 'worktracker-metrics';
+            const overview = section('Heute');
+            const dateLabel = document.createElement('label');
+            dateLabel.className = 'worktracker-field worktracker-day-picker';
+            const dateCaption = document.createElement('span');
+            dateCaption.textContent = 'Tag auswählen';
+            const dayInput = document.createElement('input');
+            dayInput.type = 'date';
+            dayInput.id = 'worktracker-day-picker';
+            dayInput.name = 'selected_day';
+            dayInput.value = dateInputValue(new Date());
+            dateLabel.append(dateCaption, dayInput);
 
-            const workMetric = document.createElement('div');
-            workMetric.className = 'worktracker-metric';
-            const workLabel = document.createElement('span');
-            workLabel.textContent = translate('Gross working time');
-            const workValue = document.createElement('strong');
-            workValue.textContent = formatSeconds(status.work_elapsed_seconds);
-            const workRounded = document.createElement('small');
-            workRounded.className = 'worktracker-rounded';
-            workRounded.textContent = translate('Rounded') + ': ' + formatSeconds(status.work_rounded_seconds);
-            workMetric.append(workLabel, workValue, workRounded);
-            metrics.append(workMetric);
-
-            const pauseMetric = document.createElement('div');
-            pauseMetric.className = 'worktracker-metric';
-            const pauseLabel = document.createElement('span');
-            pauseLabel.textContent = translate('Break time');
-            const pauseValue = document.createElement('strong');
-            pauseValue.textContent = formatSeconds(status.pause_elapsed_seconds);
-            const pauseRounded = document.createElement('small');
-            pauseRounded.className = 'worktracker-rounded';
-            pauseRounded.textContent = translate('Rounded') + ': ' + formatSeconds(status.pause_rounded_seconds);
-            pauseMetric.append(pauseLabel, pauseValue, pauseRounded);
-            metrics.append(pauseMetric);
-            overview.append(metrics);
+            const daySummary = document.createElement('div');
+            daySummary.className = 'worktracker-day-summary';
 
             const controls = document.createElement('div');
             controls.className = 'worktracker-controls';
@@ -627,38 +540,107 @@
             } else {
                 controls.append(makeButton(translate('Start work'), () => request('work/start', 'POST')));
             }
-            overview.append(controls);
+            overview.append(dateLabel, daySummary, controls);
             root.append(overview);
 
-            const projectTimeSection = section(translate('Project times today'));
+            const projectTimeSection = section('Heutige Projektzeiten');
             const projectTimeList = document.createElement('div');
             projectTimeList.className = 'worktracker-report-list';
-            const projectTimeTotals = status.project_seconds || {};
-            const projectTimeRounded = status.project_rounded_seconds || {};
-            const projectById = new Map(projects.map(project => [String(project.id), project.name]));
-            Object.keys(projectTimeTotals).sort((a, b) => Number(projectTimeTotals[b]) - Number(projectTimeTotals[a])).forEach(id => {
-                const row = document.createElement('div');
-                row.className = 'worktracker-project-time-row';
-                const name = document.createElement('span');
-                name.textContent = projectById.get(String(id)) || (translate('Project') + ' #' + id);
-                const duration = document.createElement('div');
-                duration.className = 'worktracker-dual-time';
-                const exact = document.createElement('strong');
-                exact.textContent = formatSeconds(projectTimeTotals[id]);
-                const rounded = document.createElement('small');
-                rounded.textContent = translate('Rounded') + ': ' + formatSeconds(projectTimeRounded[id] || 0);
-                duration.append(exact, rounded);
-                row.append(name, duration);
-                projectTimeList.append(row);
-            });
-            if (projectTimeList.children.length === 0) {
-                const empty = document.createElement('p');
-                empty.className = 'worktracker-empty';
-                empty.textContent = translate('No project time recorded today.');
-                projectTimeList.append(empty);
-            }
             projectTimeSection.append(projectTimeList);
             root.append(projectTimeSection);
+
+            const formatClockTime = timestamp => new Date(timestamp * 1000).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+            });
+            const appendDayLine = (container, label, value, className = '') => {
+                const row = document.createElement('div');
+                row.className = 'worktracker-day-line ' + className;
+                const name = document.createElement('strong');
+                name.textContent = label;
+                const time = document.createElement('span');
+                time.textContent = value;
+                row.append(name, time);
+                container.append(row);
+            };
+            const renderSelectedDay = async selectedDate => {
+                const [year, month, day] = selectedDate.split('-').map(Number);
+                const from = Math.floor(new Date(year, month - 1, day).getTime() / 1000);
+                const to = Math.floor(new Date(year, month - 1, day + 1).getTime() / 1000);
+                if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+                    throw new Error('Bitte ein gültiges Datum auswählen.');
+                }
+                const entries = await request('entries?from=' + from + '&to=' + to);
+                const now = Math.floor(Date.now() / 1000);
+                daySummary.replaceChildren();
+
+                const workEntries = entries.filter(entry => entry.type === 'work');
+                if (workEntries.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'worktracker-empty';
+                    empty.textContent = 'Keine Arbeitszeit für diesen Tag erfasst.';
+                    daySummary.append(empty);
+                } else {
+                    const firstStart = Math.min(...workEntries.map(entry => Math.max(from, Number(entry.start_ts))));
+                    const running = workEntries.some(entry => entry.end_ts === null);
+                    const lastEnd = Math.max(...workEntries.map(entry => Math.min(to, Number(entry.end_ts ?? now))));
+                    appendDayLine(daySummary, 'Arbeitszeit', formatClockTime(firstStart) + ' – ' + (running ? 'läuft' : formatClockTime(lastEnd)));
+                }
+
+                const pauses = entries.filter(entry => entry.type === 'pause');
+                if (pauses.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'worktracker-empty';
+                    empty.textContent = 'Keine Pausen erfasst.';
+                    daySummary.append(empty);
+                } else {
+                    pauses.forEach((pause, index) => {
+                        const start = Math.max(from, Number(pause.start_ts));
+                        const end = Math.min(to, Number(pause.end_ts ?? now));
+                        appendDayLine(daySummary, 'Pause ' + (index + 1),
+                            formatClockTime(start) + ' – ' + (pause.end_ts === null ? 'läuft' : formatClockTime(end)));
+                    });
+                }
+
+                projectTimeList.replaceChildren();
+                const projectTotals = new Map();
+                entries.filter(entry => entry.type === 'project').forEach(entry => {
+                    const start = Math.max(from, Number(entry.start_ts));
+                    const end = Math.min(to, Number(entry.end_ts ?? now));
+                    const seconds = Math.max(0, end - start);
+                    const key = String(entry.project_id);
+                    const current = projectTotals.get(key) || { name: entry.project_name || ('Projekt #' + key), seconds: 0 };
+                    current.seconds += seconds;
+                    projectTotals.set(key, current);
+                });
+                [...projectTotals.values()].sort((a, b) => b.seconds - a.seconds).forEach(project => {
+                    const row = document.createElement('div');
+                    row.className = 'worktracker-project-time-row';
+                    const name = document.createElement('span');
+                    name.textContent = project.name;
+                    const duration = document.createElement('strong');
+                    duration.textContent = formatSeconds(project.seconds);
+                    row.append(name, duration);
+                    projectTimeList.append(row);
+                });
+                if (projectTimeList.children.length === 0) {
+                    const empty = document.createElement('p');
+                    empty.className = 'worktracker-empty';
+                    empty.textContent = 'Keine Projektzeiten für diesen Tag erfasst.';
+                    projectTimeList.append(empty);
+                }
+            };
+            dayInput.addEventListener('change', async () => {
+                dayInput.disabled = true;
+                try {
+                    await renderSelectedDay(dayInput.value);
+                } catch (error) {
+                    showMessage(error.message || 'Der ausgewählte Tag konnte nicht geladen werden.', true);
+                } finally {
+                    dayInput.disabled = false;
+                }
+            });
+            await renderSelectedDay(dayInput.value);
 
             const projectSection = section(translate('Project management'));
             const addProject = makeButton(translate('New project'), () => {
@@ -703,7 +685,6 @@
                         actions.append(makeButton(translate('Stop project'), () => request('projects/stop', 'POST')));
                     } else {
                         const start = makeButton(translate('Start'), () => request('projects/' + encodeURIComponent(project.id) + '/start', 'POST'));
-                        start.disabled = !status.work_running;
                         actions.append(start);
                     }
 
@@ -737,7 +718,7 @@
             fromInput.type = 'date';
             fromInput.id = 'worktracker-report-from';
             fromInput.name = 'from';
-            fromInput.value = dateInputValue(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+            fromInput.value = dateInputValue(new Date());
             fromLabel.append(fromCaption, fromInput);
             const toLabel = document.createElement('label');
             toLabel.className = 'worktracker-field';
