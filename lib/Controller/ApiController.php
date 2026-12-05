@@ -127,7 +127,15 @@ class ApiController extends Controller {
     /** @NoAdminRequired */
     public function updateEntry(string $type, int $id): JSONResponse {
         try {
-            $this->entryService->update($this->uid(), $type, $id, $this->request->getParams());
+            $data = $this->request->getParams();
+            $content = $this->request->getContent();
+            if (is_string($content) && trim($content) !== '') {
+                $decoded = json_decode($content, true);
+                if (is_array($decoded)) {
+                    $data = $decoded;
+                }
+            }
+            $this->entryService->update($this->uid(), $type, $id, $data);
             return new JSONResponse(['success' => true]);
         } catch (\InvalidArgumentException|\DomainException $e) {
             return new JSONResponse(['error' => $e->getMessage()], 400);
