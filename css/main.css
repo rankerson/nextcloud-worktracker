@@ -129,3 +129,84 @@ body:has(#worktracker-app) #app-content-vue {
         text-align: left;
     }
 }
+
+/* Wider, full-height app surface while retaining Nextcloud's native scrolling. */
+body:has(#worktracker-app) #content,
+body:has(#worktracker-app) #content-vue,
+body:has(#worktracker-app) #app-content,
+body:has(#worktracker-app) #app-content-vue {
+    background:#fff;
+}
+#worktracker-app.section {
+    width:calc(100% - 40px);
+    max-width:1440px;
+    min-height:calc(100vh - 56px);
+    margin:0 auto;
+    padding:clamp(18px,2.4vw,36px);
+    box-sizing:border-box;
+    background:#fff;
+    color:#222;
+    border-radius:0;
+}
+#worktracker-app h1.worktracker-title {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    font-size:1.8rem;
+    line-height:1.2;
+    font-weight:700;
+}
+#worktracker-app .worktracker-title-icon {
+    width:36px;
+    height:36px;
+    flex:0 0 36px;
+}
+.worktracker-date-navigation {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:0 0 16px;
+}
+#worktracker-app .worktracker-date-navigation input[type="date"] {
+    width:auto;
+    min-width:190px;
+    max-width:230px;
+    box-sizing:border-box;
+    padding:8px 10px;
+    border:1px solid #bbb;
+    border-radius:5px;
+    background:#fff;
+    color:#222;
+    font:inherit;
+}
+#worktracker-app .worktracker-date-arrow {
+    width:38px;
+    height:38px;
+    padding:0;
+    font-size:1.5rem;
+    line-height:1;
+}
+.worktracker-overview {margin-bottom:22px}
+.worktracker-project-time-value {
+    font-size:1.05rem;
+    font-weight:700;
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+}
+.worktracker-project-time-row {align-items:center;min-height:42px}
+.worktracker-section h2 {font-size:1.25rem}
+.worktracker-report-row {align-items:center}
+@media(min-width:1200px) {
+    #worktracker-app.section {width:calc(100% - 64px)}
+    #worktracker-app .worktracker-section {margin-bottom:28px}
+    #worktracker-app .worktracker-project-list,
+    #worktracker-app .worktracker-report-list {max-width:none}
+}
+@media(max-width:700px) {
+    #worktracker-app.section {width:100%;min-height:100vh;padding:14px}
+    #worktracker-app h1.worktracker-title {font-size:1.45rem}
+    #worktracker-app .worktracker-title-icon {width:30px;height:30px;flex-basis:30px}
+    .worktracker-date-navigation {gap:5px}
+    #worktracker-app .worktracker-date-navigation input[type="date"] {min-width:0;flex:1}
+    .worktracker-project-time-value {font-size:.95rem}
+}

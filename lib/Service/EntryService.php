@@ -86,14 +86,21 @@ class EntryService {
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
         $old = $this->findOwned($table, $uid, $id);
         if (!$old) throw new \DomainException('Zeitbuchung nicht gefunden.');
-        [$start, $end] = $this->validateRange($data);
-        $this->validateNoOverlap($uid, $type, $start, $end, $id);
+        [$start, $end] = $this->validateRange($data, $old['end_ts'] === null);
+        $validationEnd = $end ?? time();
+        if ($validationEnd <= $start) {
+            throw new \InvalidArgumentException('Beginn muss vor dem aktuellen Zeitpunkt bzw. dem Ende liegen.');
+        }
+        $this->validateNoOverlap($uid, $type, $start, $validationEnd, $id);
+        if ($type === 'work') {
+            $this->validateWorkContainsEntries($uid, $start, $validationEnd);
+        }
         $qb = $this->db->getQueryBuilder();
         $qb->update($table)
             ->set('start_ts', $qb->createNamedParameter($start))
             ->set('end_ts', $qb->createNamedParameter($end))
             ->set('updated_at', $qb->createNamedParameter(time()));
-        if ($type === 'pause') {
+        if ($type === 'pause' && $end !== null) {
             $qb->set('rounded_seconds', $qb->createNamedParameter(TimeMath::roundToQuarterHour($end - $start)));
         }
         $qbProjectId = null;
@@ -110,17 +117,17 @@ class EntryService {
         $updated = $this->findOwned($table, $uid, $id);
         if (!$updated
             || (int)$updated['start_ts'] !== $start
-            || (int)$updated['end_ts'] !== $end
+            || ($end === null ? $updated['end_ts'] !== null : (int)$updated['end_ts'] !== $end)
             || ($type === 'project' && (int)$updated['project_id'] !== (int)$qbProjectId)
         ) {
             throw new \RuntimeException('Die Zeitbuchung konnte nicht zuverlässig gespeichert werden.');
         }
-        if ($type === 'pause' && (int)$updated['rounded_seconds'] !== TimeMath::roundToQuarterHour($end - $start)) {
+        if ($type === 'pause' && $end !== null && (int)$updated['rounded_seconds'] !== TimeMath::roundToQuarterHour($end - $start)) {
             throw new \RuntimeException('Die gerundete Pausenzeit konnte nicht zuverlässig gespeichert werden.');
         }
 
-        $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
-        $this->rebuildAffectedDays($uid, $start, $end);
+        $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? time()));
+        $this->rebuildAffectedDays($uid, $start, $end ?? time());
     }
 
     public function delete(string $uid, string $type, int $id): void {
@@ -128,6 +135,13 @@ class EntryService {
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
         $old = $this->findOwned($table, $uid, $id);
         if (!$old) throw new \DomainException('Zeitbuchung nicht gefunden.');
+        if ($type === 'work' && $this->hasDependentEntries(
+            $uid,
+            (int)$old['start_ts'],
+            (int)($old['end_ts'] ?? time())
+        )) {
+            throw new \DomainException('Arbeitszeit kann nicht gelöscht werden, solange Pausen- oder Projektzeiten dazu erfasst sind.');
+        }
         $qb = $this->db->getQueryBuilder();
         $qb->delete($table)
             ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
@@ -136,10 +150,55 @@ class EntryService {
         $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
     }
 
-    private function validateRange(array $data): array {
+    private function validateWorkContainsEntries(string $uid, int $start, int $end): void {
+        foreach (['worktracker_pauses', 'worktracker_project_times'] as $table) {
+            $qb = $this->db->getQueryBuilder();
+            $conditions = [
+                $qb->expr()->lt('start_ts', $qb->createNamedParameter($start)),
+                $qb->expr()->gt('end_ts', $qb->createNamedParameter($end)),
+            ];
+            if ($end < time()) {
+                $conditions[] = $qb->expr()->isNull('end_ts');
+            }
+            $qb->select('id')->from($table)
+                ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+                ->andWhere($qb->expr()->orX(...$conditions))
+                ->setMaxResults(1);
+            if ($qb->executeQuery()->fetch()) {
+                throw new \DomainException('Arbeitszeit kann nicht so geändert werden, weil Pausen- oder Projektzeiten außerhalb des neuen Intervalls liegen würden.');
+            }
+        }
+    }
+
+    private function hasDependentEntries(string $uid, int $start, int $end): bool {
+        foreach (['worktracker_pauses', 'worktracker_project_times'] as $table) {
+            $qb = $this->db->getQueryBuilder();
+            $qb->select('id')->from($table)
+                ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+                ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
+                ->andWhere($qb->expr()->orX(
+                    $qb->expr()->isNull('end_ts'),
+                    $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))
+                ))
+                ->setMaxResults(1);
+            if ($qb->executeQuery()->fetch()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function validateRange(array $data, bool $allowOpen = false): array {
         $start = filter_var($data['start_ts'] ?? null, FILTER_VALIDATE_INT);
-        $end = filter_var($data['end_ts'] ?? null, FILTER_VALIDATE_INT);
-        if ($start === false || $end === false || $end <= $start) {
+        $endValue = $data['end_ts'] ?? null;
+        if ($start === false) {
+            throw new \InvalidArgumentException('Der Beginn muss ein gültiger Zeitstempel sein.');
+        }
+        if ($allowOpen && ($endValue === null || $endValue === '')) {
+            return [(int)$start, null];
+        }
+        $end = filter_var($endValue, FILTER_VALIDATE_INT);
+        if ($end === false || $end <= $start) {
             throw new \InvalidArgumentException('Beginn und Ende müssen gültige Zeitstempel sein; das Ende muss nach dem Beginn liegen.');
         }
         return [(int)$start, (int)$end];

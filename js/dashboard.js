@@ -135,6 +135,21 @@
             } else {
                 work.append(button('Arbeitszeit starten', () => request('work/start', 'POST'), 'primary'));
             }
+            const workHeading = work.querySelector('strong');
+            const workClock = work.querySelector('.worktracker-clock');
+            const workButtons = Array.from(work.querySelectorAll('.worktracker-button'));
+            const workHeader = document.createElement('div');
+            workHeader.className = 'worktracker-work-header';
+            const workInfo = document.createElement('div');
+            workInfo.className = 'worktracker-work-info';
+            if (workHeading) workInfo.append(workHeading);
+            if (workClock) workInfo.append(workClock);
+            const workControls = document.createElement('div');
+            workControls.className = 'worktracker-work-controls';
+            workButtons.forEach(control => workControls.append(control));
+            workHeader.append(workInfo, workControls);
+            const secondary = Array.from(work.children);
+            work.replaceChildren(workHeader, ...secondary);
             target.append(work);
 
             const projectHeading = document.createElement('h3');
@@ -156,7 +171,7 @@
                 details.append(name, duration);
                 row.append(details);
                 if (active) {
-                    row.append(button('Projekt beenden', () => request('projects/stop', 'POST'), 'danger'));
+                    row.append(button('Projekt stoppen', () => request('projects/stop', 'POST'), 'danger'));
                 } else {
                     row.append(button('Start', () => request('projects/' + project.id + '/start', 'POST'), 'primary'));
                 }
