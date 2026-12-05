@@ -652,8 +652,6 @@
                     renderReport(entriesContent, selectedDate, projects),
                 ]);
             };
-            await refreshSelectedDay(dayInput.value);
-
             const projectSection = section(translate('Project management'));
             const addProject = makeButton(translate('New project'), () => {
                 projectSection.append(projectForm());
@@ -723,6 +721,7 @@
             const entriesContent = document.createElement('div');
             entriesSection.append(entriesContent);
             root.append(entriesSection);
+            await refreshSelectedDay(dayInput.value);
 
             const reportSection = section('Export');
             const reportFilters = document.createElement('div');
