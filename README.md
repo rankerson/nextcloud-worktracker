@@ -12,6 +12,9 @@ The canonical development branch is `main`. The current repository contains the 
 
 - Personal and optionally shared projects, with validity dates and extensible metadata (including WBS element).
 - Dashboard controls for work start/stop, pauses and project start/stop.
+- Dashboard and app page show daily start/end clock times and individual pauses; the app page supports selecting a historical day.
+- A project can be started directly; this also starts the work interval when none is running.
+- Recorded entries can be edited with server-side persistence verification and explicit success/error feedback.
 - Starting a project automatically ends an active pause and stops the previously active project.
 - Project time is only recorded inside working intervals.
 - Multiple pauses per day; pauses can be entered and corrected individually with start/end timestamps.
