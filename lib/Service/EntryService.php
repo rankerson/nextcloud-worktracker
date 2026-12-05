@@ -187,7 +187,7 @@ class EntryService {
                 ->setMaxResults(1);
 
             if ($qb->executeQuery()->fetch()) {
-                throw new \\DomainException('Arbeitszeit kann nicht so geändert werden, weil Pausen- oder Projektzeiten außerhalb des neuen Intervalls liegen würden.');
+                throw new \DomainException('Arbeitszeit kann nicht so geändert werden, weil Pausen- oder Projektzeiten außerhalb des neuen Intervalls liegen würden.');
             }
         }
     }
