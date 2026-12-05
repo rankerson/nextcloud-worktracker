@@ -22,6 +22,10 @@ jobs:
       - name: PHP syntax check
         run: |
           find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: JavaScript syntax check
+        run: |
+          node --check js/main.js
+          node --check js/dashboard.js
       - name: Install test dependencies
         run: composer install --no-interaction --prefer-dist
       - name: Run unit tests
