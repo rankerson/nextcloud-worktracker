@@ -75,7 +75,7 @@
         container.append(exports);
     }
 
-    async function renderReport(container, selectedDate, projects = []) {
+    async function renderEntries(container, selectedDate, projects = []) {
         const [year, month, day] = selectedDate.split('-').map(Number);
         const from = new Date(year, month - 1, day).getTime() / 1000;
         const to = new Date(year, month - 1, day + 1).getTime() / 1000;
@@ -88,13 +88,11 @@
 
         const entriesHeader = document.createElement('div');
         entriesHeader.className = 'worktracker-entries-header';
-        const entriesHeading = document.createElement('h3');
-        entriesHeading.textContent = 'Einträge';
         const addEntry = document.createElement('button');
         addEntry.type = 'button';
         addEntry.className = 'worktracker-button';
         addEntry.textContent = translate('Add time entry');
-        entriesHeader.append(entriesHeading, addEntry);
+        entriesHeader.append(addEntry);
         container.append(entriesHeader);
 
         const entryList = document.createElement('div');
@@ -199,7 +197,7 @@
                         if (!payload.project_id) throw new Error(translate('Please select a project.'));
                     }
                     await request('entries', 'POST', payload);
-                    await renderReport(container, selectedDate, projects);
+                    await renderEntries(container, selectedDate, projects);
                 } catch (error) {
                     showMessage(error.message || translate('Could not create entry'), true);
                     save.disabled = false;
@@ -317,7 +315,7 @@
                             || (entry.type === 'project' && Number(savedEntry.project_id) !== Number(payload.project_id))) {
                             throw new Error('Die gespeicherten Werte konnten nach dem Speichern nicht bestätigt werden.');
                         }
-                        await renderReport(container, selectedDate, projects);
+                        await renderEntries(container, selectedDate, projects);
                         showMessage('Eintrag erfolgreich gespeichert.');
                     } catch (error) {
                         showMessage(error.message || translate('Could not update entry'), true);
@@ -334,7 +332,7 @@
                 remove.disabled = true;
                 try {
                     await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'DELETE');
-                    await renderReport(container, selectedDate, projects);
+                    await renderEntries(container, selectedDate, projects);
                     showMessage('Eintrag erfolgreich gelöscht.');
                 } catch (error) {
                     showMessage(error.message || translate('Could not delete entry'), true);
@@ -649,7 +647,7 @@
             const refreshSelectedDay = async selectedDate => {
                 await Promise.all([
                     renderSelectedDay(selectedDate),
-                    renderReport(entriesContent, selectedDate, projects),
+                    renderEntries(entriesContent, selectedDate, projects),
                 ]);
             };
             const projectSection = section(translate('Project management'));
