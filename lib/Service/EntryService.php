@@ -96,13 +96,29 @@ class EntryService {
         if ($type === 'pause') {
             $qb->set('rounded_seconds', $qb->createNamedParameter(TimeMath::roundToQuarterHour($end - $start)));
         }
+        $qbProjectId = null;
         if ($type === 'project') {
-            $projectId = $this->validateProject($uid, (int)($data['project_id'] ?? $old['project_id']));
-            $qb->set('project_id', $qb->createNamedParameter($projectId));
+            $qbProjectId = $this->validateProject($uid, (int)($data['project_id'] ?? $old['project_id']));
+            $qb->set('project_id', $qb->createNamedParameter($qbProjectId));
         }
         $qb->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
             ->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->executeStatement();
+
+        // Read the row back before reporting success. This catches silent persistence
+        // failures while still allowing an unchanged entry to be saved successfully.
+        $updated = $this->findOwned($table, $uid, $id);
+        if (!$updated
+            || (int)$updated['start_ts'] !== $start
+            || (int)$updated['end_ts'] !== $end
+            || ($type === 'project' && (int)$updated['project_id'] !== (int)$qbProjectId)
+        ) {
+            throw new \RuntimeException('Die Zeitbuchung konnte nicht zuverlässig gespeichert werden.');
+        }
+        if ($type === 'pause' && (int)$updated['rounded_seconds'] !== TimeMath::roundToQuarterHour($end - $start)) {
+            throw new \RuntimeException('Die gerundete Pausenzeit konnte nicht zuverlässig gespeichert werden.');
+        }
+
         $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
         $this->rebuildAffectedDays($uid, $start, $end);
     }
