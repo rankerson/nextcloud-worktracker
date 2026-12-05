@@ -23,7 +23,7 @@
 .worktracker-field input,.worktracker-field textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #bbb;border-radius:5px;background:#fff;color:#222;font:inherit}
 .worktracker-field textarea{min-height:80px;resize:vertical}
 .worktracker-notice{padding:12px 16px;margin:0 0 18px;border-radius:var(--border-radius);background:var(--color-background-dark)}
-.worktracker-notice.error{color:var(--color-error);border:1px solid var(--color-error)}
+.worktracker-notice.error{background:#fff1f0;color:#8a1c1c;border:1px solid #c62828}
 .worktracker-empty,.worktracker-loading{color:#555}
 .worktracker-updated{margin-top:16px}
 @media(max-width:700px){#worktracker-app{padding:16px}.worktracker-project{align-items:flex-start;flex-direction:column}.worktracker-metric{flex:1 1 100%}.worktracker-project-form{grid-template-columns:1fr}}

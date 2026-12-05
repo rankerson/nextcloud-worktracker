@@ -93,7 +93,9 @@ class EntryService {
         }
         $this->validateNoOverlap($uid, $type, $start, $validationEnd, $id);
         if ($type === 'work') {
-            $this->validateWorkContainsEntries($uid, $start, $validationEnd);
+            $oldStart = (int)$old['start_ts'];
+            $oldEnd = (int)($old['end_ts'] ?? time());
+            $this->validateWorkContainsEntries($uid, $start, $validationEnd, $oldStart, $oldEnd);
         }
         $qb = $this->db->getQueryBuilder();
         $qb->update($table)
@@ -150,20 +152,40 @@ class EntryService {
         $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
     }
 
-    private function validateWorkContainsEntries(string $uid, int $start, int $end): void {
+    private function validateWorkContainsEntries(
+        string $uid,
+        int $start,
+        int $end,
+        int $oldStart,
+        int $oldEnd,
+    ): void {
         foreach (['worktracker_pauses', 'worktracker_project_times'] as $table) {
             $qb = $this->db->getQueryBuilder();
-            $conditions = [
+
+            // Only validate entries overlapping the work interval being edited.
+            // Otherwise, unrelated historical entries can block this update.
+            $overlapsOldWork = $qb->expr()->andX(
+                $qb->expr()->lt('start_ts', $qb->createNamedParameter($oldEnd)),
+                $qb->expr()->orX(
+                    $qb->expr()->isNull('end_ts'),
+                    $qb->expr()->gt('end_ts', $qb->createNamedParameter($oldStart))
+                )
+            );
+
+            $outsideNewWork = [
                 $qb->expr()->lt('start_ts', $qb->createNamedParameter($start)),
                 $qb->expr()->gt('end_ts', $qb->createNamedParameter($end)),
             ];
             if ($end < time()) {
-                $conditions[] = $qb->expr()->isNull('end_ts');
+                $outsideNewWork[] = $qb->expr()->isNull('end_ts');
             }
+
             $qb->select('id')->from($table)
                 ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
-                ->andWhere($qb->expr()->orX(...$conditions))
+                ->andWhere($overlapsOldWork)
+                ->andWhere($qb->expr()->orX(...$outsideNewWork))
                 ->setMaxResults(1);
+
             if ($qb->executeQuery()->fetch()) {
                 throw new \DomainException('Arbeitszeit kann nicht so geändert werden, weil Pausen- oder Projektzeiten außerhalb des neuen Intervalls liegen würden.');
             }
