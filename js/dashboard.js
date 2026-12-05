@@ -148,24 +148,7 @@
             workControls.className = 'worktracker-work-controls';
             workButtons.forEach(control => workControls.append(control));
             workHeader.append(workInfo, workControls);
-            const secondary = Array.from(work.children).filter(child =>
-                child.classList.contains('worktracker-dashboard-pauses') || child.classList.contains('worktracker-rounded'));
-            work.replaceChildren(workHeader, ...secondary);
-            const workHeading = work.querySelector('strong');
-            const workClock = work.querySelector('.worktracker-clock');
-            const workButtons = Array.from(work.querySelectorAll('.worktracker-button'));
-            const workHeader = document.createElement('div');
-            workHeader.className = 'worktracker-work-header';
-            const workInfo = document.createElement('div');
-            workInfo.className = 'worktracker-work-info';
-            if (workHeading) workInfo.append(workHeading);
-            if (workClock) workInfo.append(workClock);
-            const workControls = document.createElement('div');
-            workControls.className = 'worktracker-work-controls';
-            workButtons.forEach(control => workControls.append(control));
-            workHeader.append(workInfo, workControls);
-            const secondary = Array.from(work.children).filter(child =>
-                child !== workHeading && child !== workClock && !workButtons.includes(child));
+            const secondary = Array.from(work.children);
             work.replaceChildren(workHeader, ...secondary);
             target.append(work);
 
