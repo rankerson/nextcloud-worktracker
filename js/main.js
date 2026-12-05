@@ -329,6 +329,7 @@
                 try {
                     await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'DELETE');
                     await renderReport(container, fromDate, toDate, projects);
+                    showMessage('Eintrag erfolgreich gelöscht.');
                 } catch (error) {
                     showMessage(error.message || translate('Could not delete entry'), true);
                     remove.disabled = false;
@@ -528,7 +529,7 @@
             } else {
                 controls.append(makeButton(translate('Start work'), () => request('work/start', 'POST')));
             }
-            overview.append(dateLabel, daySummary, controls);
+            overview.append(dateNavigation, daySummary, controls);
             root.append(overview);
 
             const projectTimeSection = section('Projektzeiten');
