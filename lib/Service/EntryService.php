@@ -92,6 +92,9 @@ class EntryService {
             throw new \InvalidArgumentException('Beginn muss vor dem aktuellen Zeitpunkt bzw. dem Ende liegen.');
         }
         $this->validateNoOverlap($uid, $type, $start, $validationEnd, $id);
+        if ($type === 'work') {
+            $this->validateWorkContainsEntries($uid, $start, $validationEnd);
+        }
         $qb = $this->db->getQueryBuilder();
         $qb->update($table)
             ->set('start_ts', $qb->createNamedParameter($start))
@@ -132,12 +135,57 @@ class EntryService {
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
         $old = $this->findOwned($table, $uid, $id);
         if (!$old) throw new \DomainException('Zeitbuchung nicht gefunden.');
+        if ($type === 'work' && $this->hasDependentEntries(
+            $uid,
+            (int)$old['start_ts'],
+            (int)($old['end_ts'] ?? time())
+        )) {
+            throw new \DomainException('Arbeitszeit kann nicht gelöscht werden, solange Pausen- oder Projektzeiten dazu erfasst sind.');
+        }
         $qb = $this->db->getQueryBuilder();
         $qb->delete($table)
             ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
             ->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->executeStatement();
         $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
+    }
+
+    private function validateWorkContainsEntries(string $uid, int $start, int $end): void {
+        foreach (['worktracker_pauses', 'worktracker_project_times'] as $table) {
+            $qb = $this->db->getQueryBuilder();
+            $conditions = [
+                $qb->expr()->lt('start_ts', $qb->createNamedParameter($start)),
+                $qb->expr()->gt('end_ts', $qb->createNamedParameter($end)),
+            ];
+            if ($end < time()) {
+                $conditions[] = $qb->expr()->isNull('end_ts');
+            }
+            $qb->select('id')->from($table)
+                ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+                ->andWhere($qb->expr()->orX(...$conditions))
+                ->setMaxResults(1);
+            if ($qb->executeQuery()->fetch()) {
+                throw new \DomainException('Arbeitszeit kann nicht so geändert werden, weil Pausen- oder Projektzeiten außerhalb des neuen Intervalls liegen würden.');
+            }
+        }
+    }
+
+    private function hasDependentEntries(string $uid, int $start, int $end): bool {
+        foreach (['worktracker_pauses', 'worktracker_project_times'] as $table) {
+            $qb = $this->db->getQueryBuilder();
+            $qb->select('id')->from($table)
+                ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
+                ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
+                ->andWhere($qb->expr()->orX(
+                    $qb->expr()->isNull('end_ts'),
+                    $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))
+                ))
+                ->setMaxResults(1);
+            if ($qb->executeQuery()->fetch()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function validateRange(array $data, bool $allowOpen = false): array {
