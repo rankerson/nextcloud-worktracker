@@ -233,11 +233,32 @@ class EntryService {
             }
         }
         $table = self::TABLES[$type];
+        $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
+        $tz = new \DateTimeZone($timezone);
+
+        // Restrict overlap checks to the local calendar day(s) touched by this
+        // booking. Use the user's timezone, including DST-aware day boundaries.
+        $firstDay = (new \DateTimeImmutable('@' . $start))->setTimezone($tz)->setTime(0, 0);
+        $lastDay = (new \DateTimeImmutable('@' . max($start, $end - 1)))->setTimezone($tz)->setTime(0, 0);
+
         $qb = $this->db->getQueryBuilder();
+        $dayConditions = [];
+        for ($day = $firstDay; $day <= $lastDay; $day = $day->modify('+1 day')) {
+            $dayStart = $day->getTimestamp();
+            $dayEnd = $day->modify('+1 day')->getTimestamp();
+            // A booking belongs to the local calendar day on which it starts.
+            // Do not let entries assigned to another day block this day's edit.
+            $dayConditions[] = $qb->expr()->andX(
+                $qb->expr()->gte('start_ts', $qb->createNamedParameter($dayStart)),
+                $qb->expr()->lt('start_ts', $qb->createNamedParameter($dayEnd))
+            );
+        }
+
         $qb->select('id')->from($table)
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
-            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))));
+            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))))
+            ->andWhere($qb->expr()->orX(...$dayConditions));
         if ($excludeId !== null) $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
         if ($type === 'work' || $type === 'pause' || $type === 'project') {
             $qb->setMaxResults(1);
