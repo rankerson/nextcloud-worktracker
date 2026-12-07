@@ -246,12 +246,11 @@ class EntryService {
         for ($day = $firstDay; $day <= $lastDay; $day = $day->modify('+1 day')) {
             $dayStart = $day->getTimestamp();
             $dayEnd = $day->modify('+1 day')->getTimestamp();
+            // A booking belongs to the local calendar day on which it starts.
+            // Do not let entries assigned to another day block this day's edit.
             $dayConditions[] = $qb->expr()->andX(
-                $qb->expr()->lt('start_ts', $qb->createNamedParameter($dayEnd)),
-                $qb->expr()->orX(
-                    $qb->expr()->isNull('end_ts'),
-                    $qb->expr()->gt('end_ts', $qb->createNamedParameter($dayStart))
-                )
+                $qb->expr()->gte('start_ts', $qb->createNamedParameter($dayStart)),
+                $qb->expr()->lt('start_ts', $qb->createNamedParameter($dayEnd))
             );
         }
 
