@@ -234,12 +234,12 @@ class EntryService {
         }
         $table = self::TABLES[$type];
         $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
-        $tz = new \\DateTimeZone($timezone);
+        $tz = new \DateTimeZone($timezone);
 
         // Restrict overlap checks to the local calendar day(s) touched by this
         // booking. Use the user's timezone, including DST-aware day boundaries.
-        $firstDay = (new \\DateTimeImmutable('@' . $start))->setTimezone($tz)->setTime(0, 0);
-        $lastDay = (new \\DateTimeImmutable('@' . max($start, $end - 1)))->setTimezone($tz)->setTime(0, 0);
+        $firstDay = (new \DateTimeImmutable('@' . $start))->setTimezone($tz)->setTime(0, 0);
+        $lastDay = (new \DateTimeImmutable('@' . max($start, $end - 1)))->setTimezone($tz)->setTime(0, 0);
 
         $qb = $this->db->getQueryBuilder();
         $dayConditions = [];
