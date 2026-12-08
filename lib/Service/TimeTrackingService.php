@@ -73,7 +73,7 @@ class TimeTrackingService {
             ->values([
                 'user_id' => $qb->createNamedParameter($uid),
                 'project_id' => $qb->createNamedParameter($projectId),
-                'start_ts' => $qb->createNamedParameter(time()),
+                'start_ts' => $qb->createNamedParameter($this->minuteTimestamp()),
                 'end_ts' => $qb->createNamedParameter(null),
                 'created_at' => $qb->createNamedParameter(time()),
                 'updated_at' => $qb->createNamedParameter(time()),
@@ -202,7 +202,7 @@ class TimeTrackingService {
     }
 
     private function insertInterval(string $table, string $uid): void {
-        $now = time();
+        $now = $this->minuteTimestamp();
         $qb = $this->db->getQueryBuilder();
         $qb->insert($table)->values([
             'user_id' => $qb->createNamedParameter($uid),
@@ -214,7 +214,7 @@ class TimeTrackingService {
     }
 
     private function closeOpen(string $table, string $uid): void {
-        $now = time();
+        $now = $this->minuteTimestamp();
         $qb = $this->db->getQueryBuilder();
         $qb->update($table)
             ->set('end_ts', $qb->createNamedParameter($now))
@@ -239,6 +239,10 @@ class TimeTrackingService {
         }
         $result->closeCursor();
         return $total;
+    }
+
+    private function minuteTimestamp(): int {
+        return intdiv(time(), 60) * 60;
     }
 
     private function rebuildToday(string $uid): void {
