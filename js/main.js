@@ -247,7 +247,7 @@
                     caption.textContent = labelText;
                     const input = document.createElement('input');
                     input.type = type;
-                    if (type === 'datetime-local') input.step = '1';
+                    if (type === 'datetime-local') input.step = '60';
                     input.name = name;
                     input.value = value;
                     input.required = true;
