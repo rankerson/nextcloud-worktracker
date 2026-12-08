@@ -217,13 +217,13 @@ class EntryService {
             throw new \InvalidArgumentException('Der Beginn muss ein gültiger Zeitstempel sein.');
         }
         if ($allowOpen && ($endValue === null || $endValue === '')) {
-            return [(int)$start, null];
+            return [intdiv((int)$start, 60) * 60, null];
         }
         $end = filter_var($endValue, FILTER_VALIDATE_INT);
         if ($end === false || $end <= $start) {
             throw new \InvalidArgumentException('Beginn und Ende müssen gültige Zeitstempel sein; das Ende muss nach dem Beginn liegen.');
         }
-        return [(int)$start, (int)$end];
+        return [intdiv((int)$start, 60) * 60, intdiv((int)$end, 60) * 60];
     }
 
     private function validateNoOverlap(string $uid, string $type, int $start, int $end, ?int $excludeId = null): void {
@@ -289,7 +289,7 @@ class EntryService {
                 'Überschneidung mit %s am %s von %s bis %s.',
                 $subject,
                 $conflictStart->format('d.m.Y'),
-                $conflictStart->format('H:i:s'),
+                $conflictStart->format('H:i'),
                 $conflictEnd
             ));
         }
