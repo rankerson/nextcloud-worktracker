@@ -113,6 +113,7 @@
                 caption.textContent = labelText;
                 const input = document.createElement('input');
                 input.type = type;
+                if (type === 'datetime-local') input.step = '60';
                 input.name = name;
                 input.value = value;
                 input.required = true;
@@ -219,8 +220,8 @@
             title.textContent = (labels[entry.type] || entry.type)
                 + (entry.project_name ? ' · ' + entry.project_name : '');
             const period = document.createElement('span');
-            period.textContent = new Date(Number(entry.start_ts) * 1000).toLocaleString()
-                + ' – ' + (entry.end_ts ? new Date(Number(entry.end_ts) * 1000).toLocaleString() : translate('Running'));
+            period.textContent = new Date(Number(entry.start_ts) * 1000).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+                + ' – ' + (entry.end_ts ? new Date(Number(entry.end_ts) * 1000).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : translate('Running'));
             details.append(title, period);
             const actions = document.createElement('div');
             actions.className = 'worktracker-controls';
@@ -246,6 +247,7 @@
                     caption.textContent = labelText;
                     const input = document.createElement('input');
                     input.type = type;
+                    if (type === 'datetime-local') input.step = '60';
                     input.name = name;
                     input.value = value;
                     input.required = true;
