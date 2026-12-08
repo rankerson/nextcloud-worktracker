@@ -254,17 +254,44 @@ class EntryService {
             );
         }
 
-        $qb->select('id')->from($table)
+        $columns = ['id', 'start_ts', 'end_ts'];
+        if ($type === 'project') {
+            $columns[] = 'project_id';
+        }
+        $qb->select(...$columns)->from($table)
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
             ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))))
             ->andWhere($qb->expr()->orX(...$dayConditions));
-        if ($excludeId !== null) $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
-        if ($type === 'work' || $type === 'pause' || $type === 'project') {
-            $qb->setMaxResults(1);
-            if ($qb->executeQuery()->fetch()) {
-                throw new \DomainException('Die Zeitbuchung überschneidet sich mit einer bestehenden Buchung desselben Typs.');
-            }
+        if ($excludeId !== null) {
+            $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
+        }
+
+        // Return the first actual conflicting row so the user can identify it.
+        $qb->orderBy('start_ts', 'ASC')->setMaxResults(1);
+        $conflict = $qb->executeQuery()->fetch();
+        if ($conflict) {
+            $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
+            $tz = new \DateTimeZone($timezone);
+            $conflictStart = (new \DateTimeImmutable('@' . (int)$conflict['start_ts']))->setTimezone($tz);
+            $conflictEnd = $conflict['end_ts'] === null
+                ? 'laufend'
+                : (new \DateTimeImmutable('@' . (int)$conflict['end_ts']))->setTimezone($tz)->format('H:i:s');
+
+            $subject = match ($type) {
+                'project' => 'Projekt „' . $this->projectName((int)$conflict['project_id']) . '“',
+                'pause' => 'Pause',
+                'work' => 'Arbeitszeit',
+                default => 'Zeitbuchung',
+            };
+
+            throw new \DomainException(sprintf(
+                'Überschneidung mit %s am %s von %s bis %s.',
+                $subject,
+                $conflictStart->format('d.m.Y'),
+                $conflictStart->format('H:i:s'),
+                $conflictEnd
+            ));
         }
     }
 
