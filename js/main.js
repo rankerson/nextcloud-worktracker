@@ -113,6 +113,7 @@
                 caption.textContent = labelText;
                 const input = document.createElement('input');
                 input.type = type;
+                if (type === 'datetime-local') input.step = '1';
                 input.name = name;
                 input.value = value;
                 input.required = true;
@@ -237,7 +238,7 @@
 
                 const localValue = timestamp => {
                     const date = new Date(Number(timestamp) * 1000);
-                    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
                 };
                 const addInput = (labelText, name, type, value) => {
                     const wrapper = document.createElement('label');
@@ -246,6 +247,7 @@
                     caption.textContent = labelText;
                     const input = document.createElement('input');
                     input.type = type;
+                    if (type === 'datetime-local') input.step = '1';
                     input.name = name;
                     input.value = value;
                     input.required = true;
