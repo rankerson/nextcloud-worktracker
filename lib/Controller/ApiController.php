@@ -7,8 +7,8 @@ use OCA\WorkTracker\Service\EntryService;
 use OCA\WorkTracker\Service\ExportService;
 use OCA\WorkTracker\Service\ProjectService;
 use OCA\WorkTracker\Service\TimeTrackingService;
+use OCA\WorkTracker\Http\RawResponse;
 use OCP\AppFramework\Controller;
-use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
@@ -162,10 +162,10 @@ class ApiController extends Controller {
      * @NoAdminRequired
      * @NoCSRFRequired
      */
-    public function exportCsv(): DataResponse {
+    public function exportCsv(): RawResponse {
         [$from, $to] = $this->range();
         $csv = $this->exportService->csv($this->exportService->rows($this->uid(), $from, $to));
-        return new DataResponse($csv, 200, [
+        return new RawResponse($csv, 200, [
             'Content-Type' => 'text/csv; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="worktracker.csv"',
         ]);
@@ -175,16 +175,16 @@ class ApiController extends Controller {
      * @NoAdminRequired
      * @NoCSRFRequired
      */
-    public function exportXlsx(): DataResponse {
+    public function exportXlsx(): RawResponse {
         try {
             [$from, $to] = $this->range();
             $xlsx = $this->exportService->xlsx($this->exportService->rows($this->uid(), $from, $to));
-            return new DataResponse($xlsx, 200, [
+            return new RawResponse($xlsx, 200, [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
             ]);
         } catch (\InvalidArgumentException $e) {
-            return new DataResponse($e->getMessage(), 400, [
+            return new RawResponse($e->getMessage(), 400, [
                 'Content-Type' => 'text/plain; charset=utf-8',
             ]);
         } catch (\Throwable $e) {
@@ -193,7 +193,7 @@ class ApiController extends Controller {
                 'userId' => $this->userSession->getUser()?->getUID(),
                 'exception' => $e,
             ]);
-            return new DataResponse('Der Excel-Export konnte nicht erstellt werden. Bitte wende Dich an die Administration.', 500, [
+            return new RawResponse('Der Excel-Export konnte nicht erstellt werden. Bitte wende Dich an die Administration.', 500, [
                 'Content-Type' => 'text/plain; charset=utf-8',
             ]);
         }
