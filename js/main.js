@@ -571,17 +571,34 @@
                 daySummary.replaceChildren();
 
                 const workEntries = entries.filter(entry => entry.type === 'work');
-                if (workEntries.length === 0) {
+                const workIntervals = workEntries.map(entry => ({
+                    start: Math.max(from, Number(entry.start_ts)),
+                    end: Math.min(to, Number(entry.end_ts ?? now)),
+                    running: entry.end_ts === null,
+                })).filter(interval => interval.end > interval.start)
+                    .sort((a, b) => a.start - b.start);
+                if (workIntervals.length === 0) {
                     const empty = document.createElement('p');
                     empty.className = 'worktracker-empty';
                     empty.textContent = 'Keine Arbeitszeit für diesen Tag erfasst.';
                     daySummary.append(empty);
                 } else {
-                    const firstStart = Math.min(...workEntries.map(entry => Math.max(from, Number(entry.start_ts))));
-                    const running = workEntries.some(entry => entry.end_ts === null);
-                    const lastEnd = Math.max(...workEntries.map(entry => Math.min(to, Number(entry.end_ts ?? now))));
+                    const firstStart = workIntervals[0].start;
+                    const running = workIntervals.some(interval => interval.running);
+                    const lastEnd = Math.max(...workIntervals.map(interval => interval.end));
                     appendDayLine(daySummary, 'Arbeitszeit', formatClockTime(firstStart) + ' – ' + (running ? 'läuft' : formatClockTime(lastEnd)));
                 }
+
+                // Gaps between separate working-time intervals are not active pauses.
+                // Merge overlapping intervals first so they cannot create negative or duplicate gaps.
+                const interruptions = [];
+                let coveredUntil = null;
+                workIntervals.forEach(interval => {
+                    if (coveredUntil !== null && interval.start > coveredUntil) {
+                        interruptions.push({ start: coveredUntil, end: interval.start });
+                    }
+                    coveredUntil = coveredUntil === null ? interval.end : Math.max(coveredUntil, interval.end);
+                });
 
                 const pauses = entries.filter(entry => entry.type === 'pause');
                 if (pauses.length === 0) {
@@ -597,6 +614,10 @@
                             formatClockTime(start) + ' – ' + (pause.end_ts === null ? 'läuft' : formatClockTime(end)));
                     });
                 }
+                interruptions.forEach((interruption, index) => {
+                    appendDayLine(daySummary, 'Arbeitsunterbrechung ' + (index + 1),
+                        formatClockTime(interruption.start) + ' – ' + formatClockTime(interruption.end));
+                });
 
                 projectTimeList.replaceChildren();
                 const projectTotals = new Map();

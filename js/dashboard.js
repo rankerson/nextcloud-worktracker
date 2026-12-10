@@ -90,16 +90,23 @@
             heading.textContent = 'Arbeitszeit';
             work.append(heading);
 
+            const now = Math.floor(Date.now() / 1000);
             const workEntries = entries.filter(entry => entry.type === 'work');
-            if (workEntries.length === 0) {
+            const workIntervals = workEntries.map(entry => ({
+                start: Math.max(range.from, Number(entry.start_ts)),
+                end: Math.min(range.to, Number(entry.end_ts ?? now)),
+                running: entry.end_ts === null,
+            })).filter(interval => interval.end > interval.start)
+                .sort((a, b) => a.start - b.start);
+            if (workIntervals.length === 0) {
                 const empty = document.createElement('div');
                 empty.className = 'worktracker-day-line';
                 empty.textContent = 'Noch keine Arbeitszeit erfasst';
                 work.append(empty);
             } else {
-                const firstStart = Math.min(...workEntries.map(entry => Math.max(range.from, Number(entry.start_ts))));
-                const running = workEntries.some(entry => entry.end_ts === null);
-                const lastEnd = Math.max(...workEntries.map(entry => Math.min(range.to, Number(entry.end_ts ?? Math.floor(Date.now() / 1000)))));
+                const firstStart = workIntervals[0].start;
+                const running = workIntervals.some(interval => interval.running);
+                const lastEnd = Math.max(...workIntervals.map(interval => interval.end));
                 const clock = document.createElement('div');
                 clock.className = 'worktracker-clock';
                 clock.textContent = clockTime(firstStart) + ' – ' + (running ? 'läuft' : clockTime(lastEnd));
@@ -107,21 +114,37 @@
             }
 
             const pauses = entries.filter(entry => entry.type === 'pause');
-            if (pauses.length > 0) {
-                const pauseList = document.createElement('div');
-                pauseList.className = 'worktracker-dashboard-pauses';
-                pauses.forEach((pause, index) => {
-                    const line = document.createElement('div');
-                    line.className = 'worktracker-day-line';
-                    line.textContent = 'Pause ' + (index + 1) + ': ' + clockTime(Math.max(range.from, Number(pause.start_ts)))
-                        + ' – ' + (pause.end_ts === null ? 'läuft' : clockTime(Math.min(range.to, Number(pause.end_ts))));
-                    pauseList.append(line);
-                });
+            const interruptions = [];
+            let coveredUntil = null;
+            workIntervals.forEach(interval => {
+                if (coveredUntil !== null && interval.start > coveredUntil) {
+                    interruptions.push({ start: coveredUntil, end: interval.start });
+                }
+                coveredUntil = coveredUntil === null ? interval.end : Math.max(coveredUntil, interval.end);
+            });
+
+            const pauseList = document.createElement('div');
+            pauseList.className = 'worktracker-dashboard-pauses';
+            pauses.forEach((pause, index) => {
+                const line = document.createElement('div');
+                line.className = 'worktracker-day-line';
+                line.textContent = 'Pause ' + (index + 1) + ': ' + clockTime(Math.max(range.from, Number(pause.start_ts)))
+                    + ' – ' + (pause.end_ts === null ? 'läuft' : clockTime(Math.min(range.to, Number(pause.end_ts))));
+                pauseList.append(line);
+            });
+            interruptions.forEach((interruption, index) => {
+                const line = document.createElement('div');
+                line.className = 'worktracker-day-line';
+                line.textContent = 'Arbeitsunterbrechung ' + (index + 1) + ': '
+                    + clockTime(interruption.start) + ' – ' + clockTime(interruption.end);
+                pauseList.append(line);
+            });
+            if (pauseList.children.length > 0) {
                 work.append(pauseList);
             } else {
                 const noPause = document.createElement('small');
                 noPause.className = 'worktracker-rounded';
-                noPause.textContent = 'Keine Pausen';
+                noPause.textContent = 'Keine Pausen oder Arbeitsunterbrechungen';
                 work.append(noPause);
             }
 

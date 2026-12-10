@@ -12,7 +12,7 @@ The canonical development branch is `main`. The application includes dashboard c
 
 - Personal and optionally shared projects, with validity dates and extensible metadata (including WBS element).
 - Dashboard controls for work start/stop, pauses and project start/stop.
-- Dashboard and app page show daily start/end clock times and individual pauses; the app page supports selecting a historical day.
+- Dashboard and app page show daily start/end clock times, individually recorded pauses and gaps between separate working-time intervals as distinct work interruptions; the app page supports selecting a historical day.
 - A project can be started directly; this also starts the work interval when none is running.
 - Recorded entries can be edited and deleted with server-side ownership checks and explicit success/error feedback. Running intervals can be corrected without closing them.
 - Daily project totals show exact and rounded durations side by side; the app page provides previous/next-day navigation.
