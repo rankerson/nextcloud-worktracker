@@ -176,12 +176,27 @@ class ApiController extends Controller {
      * @NoCSRFRequired
      */
     public function exportXlsx(): DataResponse {
-        [$from, $to] = $this->range();
-        $xlsx = $this->exportService->xlsx($this->exportService->rows($this->uid(), $from, $to));
-        return new DataResponse($xlsx, 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
-        ]);
+        try {
+            [$from, $to] = $this->range();
+            $xlsx = $this->exportService->xlsx($this->exportService->rows($this->uid(), $from, $to));
+            return new DataResponse($xlsx, 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
+            ]);
+        } catch (\\InvalidArgumentException $e) {
+            return new DataResponse($e->getMessage(), 400, [
+                'Content-Type' => 'text/plain; charset=utf-8',
+            ]);
+        } catch (\\Throwable $e) {
+            $this->logger->error('Failed to generate XLSX export.', [
+                'app' => 'worktracker',
+                'userId' => $this->userSession->getUser()?->getUID(),
+                'exception' => $e,
+            ]);
+            return new DataResponse('Der Excel-Export konnte nicht erstellt werden. Bitte wende Dich an die Administration.', 500, [
+                'Content-Type' => 'text/plain; charset=utf-8',
+            ]);
+        }
     }
 
     private function run(callable $action): JSONResponse {
