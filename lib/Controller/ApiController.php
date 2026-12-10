@@ -183,11 +183,11 @@ class ApiController extends Controller {
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
             ]);
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return new DataResponse($e->getMessage(), 400, [
                 'Content-Type' => 'text/plain; charset=utf-8',
             ]);
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $this->logger->error('Failed to generate XLSX export.', [
                 'app' => 'worktracker',
                 'userId' => $this->userSession->getUser()?->getUID(),
