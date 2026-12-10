@@ -768,11 +768,7 @@
             toInput.name = 'to';
             toInput.value = dateInputValue(new Date());
             toLabel.append(toCaption, toInput);
-            const showReport = document.createElement('button');
-            showReport.type = 'button';
-            showReport.className = 'worktracker-button';
-            showReport.textContent = translate('Run report');
-            reportFilters.append(fromLabel, toLabel, showReport);
+            reportFilters.append(fromLabel, toLabel);
             reportSection.append(reportFilters);
             const reportFeedback = document.createElement('p');
             reportFeedback.className = 'worktracker-report-feedback';
@@ -785,23 +781,22 @@
             reportSection.append(reportContent);
 
             const runReport = async () => {
-                showReport.disabled = true;
                 reportFeedback.hidden = true;
                 reportFeedback.textContent = '';
                 try {
                     await renderExport(reportContent, fromInput.value, toInput.value);
                 } catch (error) {
+                    reportContent.replaceChildren();
                     reportFeedback.className = 'worktracker-notice error worktracker-report-feedback';
                     reportFeedback.textContent = error.message || translate('Could not load report');
                     reportFeedback.hidden = false;
-                } finally {
-                    showReport.disabled = false;
                 }
             };
-            showReport.addEventListener('click', runReport);
+            fromInput.addEventListener('change', runReport);
+            toInput.addEventListener('change', runReport);
 
             root.append(reportSection);
-            await renderExport(reportContent, fromInput.value, toInput.value);
+            await runReport();
 
             const updated = document.createElement('p');
             updated.className = 'worktracker-updated';
