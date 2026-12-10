@@ -22,7 +22,7 @@ The canonical development branch is `main`. The application includes dashboard c
 - Store exact timestamps and exact durations. Store rounded reporting values separately.
 - Rounding is to 15-minute increments, nearest quarter hour, with 7m30s rounded upward.
 - Work duration is rounded on the daily aggregate; each pause interval is rounded individually; project durations are rounded per project and calendar day.
-- Daily, weekly and arbitrary-period views; CSV and XLSX exports.
+- Daily, weekly and arbitrary-period views; CSV and XLSX exports. Report export links update automatically when the selected date range changes.
 - Per-user data isolation, with explicit sharing for shared projects.
 - Safe schema migrations and preservation of historical records across updates.
 - Nextcloud background jobs are best-effort; day boundaries are also handled lazily on subsequent requests so correctness does not depend on a job firing exactly at midnight.
