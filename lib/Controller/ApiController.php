@@ -158,7 +158,10 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    /**
+     * @NoAdminRequired
+     * @NoCSRFRequired
+     */
     public function exportCsv(): DataResponse {
         [$from, $to] = $this->range();
         $csv = $this->exportService->csv($this->exportService->rows($this->uid(), $from, $to));
@@ -168,7 +171,10 @@ class ApiController extends Controller {
         ]);
     }
 
-    /** @NoAdminRequired */
+    /**
+     * @NoAdminRequired
+     * @NoCSRFRequired
+     */
     public function exportXlsx(): DataResponse {
         [$from, $to] = $this->range();
         $xlsx = $this->exportService->xlsx($this->exportService->rows($this->uid(), $from, $to));
