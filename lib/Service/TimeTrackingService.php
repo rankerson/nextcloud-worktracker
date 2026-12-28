@@ -5,30 +5,68 @@ namespace OCA\WorkTracker\Service;
 
 use OCP\IDBConnection;
 use OCP\IConfig;
+use OCP\Lock\ILockingProvider;
 
 class TimeTrackingService {
     public function __construct(
         private IDBConnection $db,
         private IConfig $config,
         private SummaryService $summaryService,
+        private ILockingProvider $lockingProvider,
     ) {
     }
 
     public function startWork(string $uid): void {
+        $this->withUserLock($uid, function () use ($uid): void {
+            $this->startWorkUnlocked($uid);
+        });
+    }
+
+    public function stopWork(string $uid): void {
+        $this->withUserLock($uid, function () use ($uid): void {
+            $this->stopWorkUnlocked($uid);
+        });
+    }
+
+    public function startPause(string $uid): void {
+        $this->withUserLock($uid, function () use ($uid): void {
+            $this->startPauseUnlocked($uid);
+        });
+    }
+
+    public function stopPause(string $uid): void {
+        $this->withUserLock($uid, function () use ($uid): void {
+            $this->stopPauseUnlocked($uid);
+        });
+    }
+
+    public function startProject(string $uid, int $projectId): void {
+        $this->withUserLock($uid, function () use ($uid, $projectId): void {
+            $this->startProjectUnlocked($uid, $projectId);
+        });
+    }
+
+    public function stopProject(string $uid): void {
+        $this->withUserLock($uid, function () use ($uid): void {
+            $this->stopProjectUnlocked($uid);
+        });
+    }
+
+    private function startWorkUnlocked(string $uid): void {
         if ($this->getOpen('worktracker_work', $uid)) {
             throw new \DomainException('Arbeitszeit läuft bereits.');
         }
         $this->insertInterval('worktracker_work', $uid);
     }
 
-    public function stopWork(string $uid): void {
+    private function stopWorkUnlocked(string $uid): void {
         $this->closeOpen('worktracker_project_times', $uid);
         $this->closeOpen('worktracker_pauses', $uid);
         $this->closeOpen('worktracker_work', $uid);
         $this->rebuildToday($uid);
     }
 
-    public function startPause(string $uid): void {
+    private function startPauseUnlocked(string $uid): void {
         if (!$this->getOpen('worktracker_work', $uid)) {
             throw new \DomainException('Eine Pause kann nur während der Arbeitszeit gestartet werden.');
         }
@@ -40,7 +78,7 @@ class TimeTrackingService {
         $this->rebuildToday($uid);
     }
 
-    public function stopPause(string $uid): void {
+    private function stopPauseUnlocked(string $uid): void {
         if (!$this->getOpen('worktracker_pauses', $uid)) {
             throw new \DomainException('Es läuft derzeit keine Pause.');
         }
@@ -48,7 +86,7 @@ class TimeTrackingService {
         $this->rebuildToday($uid);
     }
 
-    public function startProject(string $uid, int $projectId): void {
+    private function startProjectUnlocked(string $uid, int $projectId): void {
         // A project can be the first action of a workday. In that case,
         // starting it also opens the corresponding work interval.
         $work = $this->getOpen('worktracker_work', $uid);
@@ -81,7 +119,7 @@ class TimeTrackingService {
         $this->rebuildToday($uid);
     }
 
-    public function stopProject(string $uid): void {
+    private function stopProjectUnlocked(string $uid): void {
         if (!$this->getOpen('worktracker_project_times', $uid)) {
             throw new \DomainException('Es läuft derzeit kein Projekt.');
         }
@@ -253,4 +291,26 @@ class TimeTrackingService {
     private function timezone(string $uid): string {
         return $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
     }
+    private function withUserLock(string $uid, callable $operation): void {
+        $key = 'worktracker/user/' . hash('sha256', $uid);
+        try {
+            $this->lockingProvider->acquireLock($key, \OCP\Lock\ILockingProvider::LOCK_EXCLUSIVE, 'Work Tracker user ' . $uid);
+        } catch (\OCP\Lock\LockedException $e) {
+            throw new \DomainException('Die Zeiterfassung wird gerade bearbeitet. Bitte versuche es erneut.');
+        }
+        try {
+            $this->db->beginTransaction();
+            try {
+                $operation();
+                $this->db->commit();
+            } catch (\Throwable $e) {
+                $this->db->rollBack();
+                throw $e;
+            }
+        } finally {
+            $this->lockingProvider->releaseLock($key, \OCP\Lock\ILockingProvider::LOCK_EXCLUSIVE);
+        }
+    }
+
+
 }

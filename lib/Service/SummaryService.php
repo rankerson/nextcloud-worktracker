@@ -5,11 +5,13 @@ namespace OCA\WorkTracker\Service;
 
 use OCP\IDBConnection;
 use OCP\IConfig;
+use OCP\Lock\ILockingProvider;
 
 class SummaryService {
     public function __construct(
         private IDBConnection $db,
         private IConfig $config,
+        private ILockingProvider $lockingProvider,
     ) {
     }
 
@@ -24,51 +26,70 @@ class SummaryService {
         foreach ($users as $uid) {
             $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
             $date = (new \DateTimeImmutable('yesterday', new \DateTimeZone($timezone)))->format('Y-m-d');
-            $this->rebuildDay($uid, $date, $timezone);
+            $key = 'worktracker/user/' . hash('sha256', $uid);
+            try {
+                // User-triggered mutations hold the same lock while rebuilding
+                // summaries. Skip a busy user; the next background run retries.
+                $this->lockingProvider->acquireLock($key, ILockingProvider::LOCK_EXCLUSIVE, 'Work Tracker user ' . $uid);
+            } catch (\OCP\Lock\LockedException) {
+                continue;
+            }
+            try {
+                $this->rebuildDay($uid, $date, $timezone);
+            } finally {
+                $this->lockingProvider->releaseLock($key, ILockingProvider::LOCK_EXCLUSIVE);
+            }
         }
     }
 
     public function rebuildDay(string $uid, string $date, string $timezone): void {
-        $tz = new \DateTimeZone($timezone ?: 'UTC');
-        $start = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->getTimestamp();
-        $end = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->modify('+1 day')->getTimestamp();
-        $now = time();
+        $this->db->beginTransaction();
+        try {
+            $tz = new \DateTimeZone($timezone ?: 'UTC');
+            $start = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->getTimestamp();
+            $end = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->modify('+1 day')->getTimestamp();
+            $now = time();
 
-        $grossWork = $this->sumOverlap('worktracker_work', $uid, $start, $end, $now);
-        $pauseExact = 0;
-        $pauseRounded = 0;
-        foreach ($this->fetchIntervals('worktracker_pauses', $uid, $start, $end) as $pause) {
-            $pauseStart = (int)$pause['start_ts'];
-            $pauseEnd = (int)($pause['end_ts'] ?? $now);
-            $overlapStart = max($start, $pauseStart);
-            $overlapEnd = min($end, $pauseEnd);
-            if ($overlapEnd <= $overlapStart) continue;
+            $grossWork = $this->sumOverlap('worktracker_work', $uid, $start, $end, $now);
+            $pauseExact = 0;
+            $pauseRounded = 0;
+            foreach ($this->fetchIntervals('worktracker_pauses', $uid, $start, $end) as $pause) {
+                $pauseStart = (int)$pause['start_ts'];
+                $pauseEnd = (int)($pause['end_ts'] ?? $now);
+                $overlapStart = max($start, $pauseStart);
+                $overlapEnd = min($end, $pauseEnd);
+                if ($overlapEnd <= $overlapStart) continue;
 
-            $pauseExact += $overlapEnd - $overlapStart;
-            // A pause is rounded once as an individual interval, and its rounded
-            // value belongs to the calendar day on which that pause began.
-            $rounded = TimeMath::roundToQuarterHour(max(0, $pauseEnd - $pauseStart));
-            $this->storePauseRounding((int)$pause['id'], $rounded);
-            if ($pauseStart >= $start && $pauseStart < $end) $pauseRounded += $rounded;
-        }
-
-        $netWork = max(0, $grossWork - $pauseExact);
-        $this->upsertDay($uid, $date, $netWork, $pauseExact, $pauseRounded);
-
-        // Rebuild project-day aggregates from exact intervals. Rounding happens
-        // only after all intervals for a project and local calendar day are summed.
-        $this->deleteProjectDays($uid, $date);
-        $totals = [];
-        foreach ($this->fetchProjectIntervals($uid, $start, $end) as $row) {
-            $s = max($start, (int)$row['start_ts']);
-            $e = min($end, (int)($row['end_ts'] ?? $now));
-            if ($e > $s) {
-                $pid = (int)$row['project_id'];
-                $totals[$pid] = ($totals[$pid] ?? 0) + ($e - $s);
+                $pauseExact += $overlapEnd - $overlapStart;
+                // A pause is rounded once as an individual interval, and its rounded
+                // value belongs to the calendar day on which that pause began.
+                $rounded = TimeMath::roundToQuarterHour(max(0, $pauseEnd - $pauseStart));
+                $this->storePauseRounding((int)$pause['id'], $rounded);
+                if ($pauseStart >= $start && $pauseStart < $end) $pauseRounded += $rounded;
             }
-        }
-        foreach ($totals as $pid => $seconds) {
-            $this->insertProjectDay($uid, (int)$pid, $date, $seconds);
+
+            $netWork = max(0, $grossWork - $pauseExact);
+            $this->upsertDay($uid, $date, $netWork, $pauseExact, $pauseRounded);
+
+            // Rebuild project-day aggregates from exact intervals. Rounding happens
+            // only after all intervals for a project and local calendar day are summed.
+            $this->deleteProjectDays($uid, $date);
+            $totals = [];
+            foreach ($this->fetchProjectIntervals($uid, $start, $end) as $row) {
+                $s = max($start, (int)$row['start_ts']);
+                $e = min($end, (int)($row['end_ts'] ?? $now));
+                if ($e > $s) {
+                    $pid = (int)$row['project_id'];
+                    $totals[$pid] = ($totals[$pid] ?? 0) + ($e - $s);
+                }
+            }
+            foreach ($totals as $pid => $seconds) {
+                $this->insertProjectDay($uid, (int)$pid, $date, $seconds);
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
         }
     }
 
