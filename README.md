@@ -49,7 +49,11 @@ You can explicitly select a container, for example:
 NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
 ```
 
-The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects a Git branch; it defaults to `main`.
+The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects the branch from which the app code is installed; it defaults to `main`. This is independent of the branch from which you downloaded the installer. To install the app code from this feature branch while testing this pull request, use:
+
+```bash
+WORKTRACKER_BRANCH=feature/docker-container-discovery-diagnostics bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/feature/docker-container-discovery-diagnostics/scripts/install-update.sh)
+```
 
 Before replacing an existing installation, the script creates a code backup under `/var/backups/nextcloud-worktracker`. It enables maintenance mode, copies the app from the selected branch, runs `occ upgrade`, enables the app and turns maintenance mode off. On failure it attempts to restore the previous app code. Database backups remain the responsibility of the Nextcloud backup process.
 
@@ -61,7 +65,7 @@ After installing or updating the app, collect runtime and schema information wit
 bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/diagnose.sh)
 ```
 
-The diagnostic script uses the same container discovery and selection rules. It reports Docker image and mounts, PHP modules, Nextcloud status, WorkTracker version and installation state, database type/host/name (never the password), and the WorkTracker table/column inventory when a supported PDO connection is available. It also prints the last 80 lines of the standard Nextcloud log if that file exists.
+The diagnostic script uses the same container discovery and selection rules. It checks the app registration with `occ app:list` and `occ app:getpath`, which are available in Nextcloud 35; it does not rely on an `app:info` command. It reports Docker image and mounts, PHP modules, Nextcloud status, WorkTracker version and installation state, database type/host/name (never the password), and the WorkTracker table/column inventory when a supported PDO connection is available. It also prints the last 80 lines of the standard Nextcloud log if that file exists.
 
 The diagnostic script is intended to be read-only: it does not install or enable apps, change configuration, run migrations, restart containers, or modify database records. Review its output before sharing it, because container names, mount paths, database names and log messages may contain environment-specific information.
 
