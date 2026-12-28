@@ -5,6 +5,7 @@
     const requestToken = OC.requestToken;
     const root = document.getElementById('worktracker-main-content');
     if (!root) return;
+    const settingsScope = root.dataset.settingsScope || '';
 
     function translate(text) {
         return window.t ? t(appId, text) : text;
@@ -31,8 +32,7 @@
             try {
                 data = JSON.parse(responseText);
             } catch (error) {
-                const detail = responseText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
-                throw new Error('Ungültige Serverantwort (HTTP ' + response.status + ')' + (detail ? ': ' + detail : '.'));
+                throw new Error('Ungültige Serverantwort (HTTP ' + response.status + ').');
             }
         }
 
@@ -271,6 +271,12 @@
                         option.textContent = project.name;
                         projectInput.append(option);
                     });
+                    if (!projects.some(project => Number(project.id) === Number(entry.project_id))) {
+                        const historical = document.createElement('option');
+                        historical.value = entry.project_id;
+                        historical.textContent = entry.project_name || translate('Historical project');
+                        projectInput.append(historical);
+                    }
                     projectInput.value = String(entry.project_id);
                     wrapper.append(caption, projectInput);
                     editor.append(wrapper);
@@ -308,7 +314,7 @@
                             payload.project_id = Number(editor.querySelector('[name="project_id"]').value);
                         }
                         await request('entries/' + encodeURIComponent(entry.type) + '/' + encodeURIComponent(entry.id), 'PUT', payload);
-                        const verifyTo = (endTs === null ? Math.floor(Date.now() / 1000) : endTs) + 1;
+                        const verifyTo = (endTs === null ? Math.floor(Date.now() / 60000) * 60 : endTs) + 1;
                         const verifiedEntries = await request('entries?from=' + startTs + '&to=' + verifyTo);
                         const savedEntry = verifiedEntries.find(item => Number(item.id) === Number(entry.id) && item.type === entry.type);
                         if (!savedEntry
@@ -364,8 +370,7 @@
         const seconds = Math.max(0, Number(value) || 0);
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
-        const remainder = Math.floor(seconds % 60);
-        return [hours, minutes, remainder].map(value => String(value).padStart(2, '0')).join(':');
+        return [hours, minutes].map(value => String(value).padStart(2, '0')).join(':');
     }
 
     function makeButton(label, action, className = '') {
@@ -393,6 +398,7 @@
         if (!notice) {
             notice = document.createElement('div');
             notice.className = 'worktracker-notice';
+            notice.setAttribute('role', 'status');
             root.prepend(notice);
         }
         notice.textContent = message;
@@ -443,6 +449,9 @@
         field(form, translate('Description'), 'description', 'textarea', project?.description || '');
         field(form, translate('Valid from'), 'valid_from', 'date', project?.valid_from || '');
         field(form, translate('Valid until'), 'valid_until', 'date', project?.valid_until || '');
+        if (settingsScope === 'personal') {
+            field(form, translate('Share with user IDs (comma-separated)'), 'shared_with', 'text', (project?.shared_with || []).join(', '));
+        }
 
         const actions = document.createElement('div');
         actions.className = 'worktracker-controls';
@@ -463,6 +472,14 @@
             save.disabled = true;
             clearMessage();
             const payload = Object.fromEntries(new FormData(form).entries());
+            payload.is_global = settingsScope === 'admin';
+            if (settingsScope === 'personal') {
+                payload.shared_with = payload.shared_with.split(',').map(value => value.trim()).filter(Boolean);
+            }
+            if (project) {
+                payload.color = project.color;
+                payload.sort_order = project.sort_order;
+            }
             try {
                 if (project) {
                     await request('projects/' + encodeURIComponent(project.id), 'PUT', payload);
@@ -478,7 +495,50 @@
         return form;
     }
 
+    async function renderSettings() {
+        root.replaceChildren();
+        const group = section(settingsScope === 'admin' ? translate('Global projects') : translate('Personal projects'));
+        const help = document.createElement('p');
+        help.textContent = settingsScope === 'admin'
+            ? translate('Global projects are available to all users. Only administrators can manage them.')
+            : translate('Manage your own projects and optionally share them with specific Nextcloud users.');
+        group.append(help);
+        const add = makeButton(translate('New project'), () => {
+            group.append(projectForm());
+            return false;
+        });
+        group.append(add);
+        root.append(group);
+        const projects = await request('projects');
+        for (const project of projects.filter(p => settingsScope === 'admin'
+            ? Number(p.is_global) === 1 : Number(p.is_global) !== 1 && p.owner_uid === OC.currentUser)) {
+            const row = document.createElement('div');
+            row.className = 'worktracker-project';
+            const name = document.createElement('strong');
+            name.textContent = project.name + (Number(project.archived) ? ' (' + translate('Archived') + ')' : '');
+            row.append(name);
+            const buttons = document.createElement('div');
+            buttons.className = 'worktracker-controls';
+            buttons.append(makeButton(translate('Edit'), () => {
+                group.append(projectForm(project));
+                return false;
+            }));
+            if (!Number(project.archived)) {
+                buttons.append(makeButton(translate('Archive'), async () => {
+                    if (!window.confirm(translate('Archive this project? Historical time entries will be kept.'))) return false;
+                    await request('projects/' + encodeURIComponent(project.id), 'DELETE');
+                }));
+            }
+            row.append(buttons);
+            group.append(row);
+        }
+    }
+
     async function render() {
+        if (settingsScope) {
+            try { await renderSettings(); } catch (error) { showMessage(error.message, true); }
+            return;
+        }
         root.replaceChildren();
         const loading = document.createElement('p');
         loading.className = 'worktracker-loading';
@@ -567,7 +627,7 @@
                     throw new Error('Bitte ein gültiges Datum auswählen.');
                 }
                 const entries = await request('entries?from=' + from + '&to=' + to);
-                const now = Math.floor(Date.now() / 1000);
+                const now = Math.floor(Date.now() / 60000) * 60;
                 daySummary.replaceChildren();
 
                 const workEntries = entries.filter(entry => entry.type === 'work');
@@ -575,7 +635,7 @@
                     start: Math.max(from, Number(entry.start_ts)),
                     end: Math.min(to, Number(entry.end_ts ?? now)),
                     running: entry.end_ts === null,
-                })).filter(interval => interval.end > interval.start)
+                })).filter(interval => interval.end > interval.start || interval.running && interval.end === interval.start)
                     .sort((a, b) => a.start - b.start);
                 if (workIntervals.length === 0) {
                     const empty = document.createElement('p');
@@ -673,14 +733,12 @@
                     renderEntries(entriesContent, selectedDate, projects),
                 ]);
             };
-            const projectSection = section(translate('Project management'));
-            const addProject = makeButton(translate('New project'), () => {
-                projectSection.append(projectForm());
-                addProject.disabled = true;
-                return false;
-            });
-            projectSection.append(addProject);
-
+            const projectSection = section(translate('Projects'));
+            const settingsLink = document.createElement('a');
+            settingsLink.className = 'worktracker-button';
+            settingsLink.textContent = translate('Manage personal projects');
+            settingsLink.href = OC.generateUrl('/settings/user/additional');
+            projectSection.append(settingsLink);
             if (!Array.isArray(projects) || projects.length === 0) {
                 const empty = document.createElement('p');
                 empty.className = 'worktracker-empty';
@@ -714,23 +772,11 @@
                     const active = Number(status.active_project_id) === Number(project.id);
                     if (active) {
                         actions.append(makeButton(translate('Stop project'), () => request('projects/stop', 'POST')));
-                    } else {
+                    } else if (!Number(project.archived)) {
                         const start = makeButton(translate('Start'), () => request('projects/' + encodeURIComponent(project.id) + '/start', 'POST'));
                         actions.append(start);
                     }
 
-                    if (project.owner_uid === OC.currentUser) {
-                        actions.append(makeButton(translate('Edit'), () => {
-                            projectSection.append(projectForm(project));
-                            addProject.disabled = true;
-                            return false;
-                        }));
-                        actions.append(makeButton(translate('Archive'), async () => {
-                            if (window.confirm(translate('Archive this project? Historical time entries will be kept.'))) {
-                                await request('projects/' + encodeURIComponent(project.id), 'DELETE');
-                            }
-                        }));
-                    }
                     row.append(actions);
                     list.append(row);
                 });
@@ -800,7 +846,7 @@
 
             const updated = document.createElement('p');
             updated.className = 'worktracker-updated';
-            updated.textContent = translate('Last updated') + ': ' + new Date().toLocaleTimeString();
+            updated.textContent = translate('Last updated') + ': ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             root.append(updated);
         } catch (error) {
             root.replaceChildren();

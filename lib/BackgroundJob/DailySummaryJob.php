@@ -5,10 +5,12 @@ namespace OCA\WorkTracker\BackgroundJob;
 
 use OCA\WorkTracker\Service\SummaryService;
 use OCP\BackgroundJob\TimedJob;
+use OCP\AppFramework\Utility\ITimeFactory;
 
 class DailySummaryJob extends TimedJob {
-    public function __construct(private SummaryService $summaryService) {
-        parent::__construct();
+    public function __construct(ITimeFactory $time, private SummaryService $summaryService) {
+        parent::__construct($time);
+        $this->setAllowParallelRuns(false);
         $this->setInterval(900);
     }
 

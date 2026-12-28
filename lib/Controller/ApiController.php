@@ -9,6 +9,8 @@ use OCA\WorkTracker\Service\ProjectService;
 use OCA\WorkTracker\Service\TimeTrackingService;
 use OCA\WorkTracker\Http\RawResponse;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
@@ -28,7 +30,7 @@ class ApiController extends Controller {
         parent::__construct($appName, $request);
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function status(): JSONResponse {
         try {
             return new JSONResponse($this->timeService->getStatus($this->uid()));
@@ -37,37 +39,37 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startWork(): JSONResponse {
         return $this->run(fn() => $this->timeService->startWork($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopWork(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopWork($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startPause(): JSONResponse {
         return $this->run(fn() => $this->timeService->startPause($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopPause(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopPause($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startProject(int $id): JSONResponse {
         return $this->run(fn() => $this->timeService->startProject($this->uid(), $id));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopProject(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopProject($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function listProjects(): JSONResponse {
         try {
             return new JSONResponse($this->timeService->listProjects($this->uid(), true));
@@ -76,17 +78,17 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function createProject(): JSONResponse {
         try {
             $id = $this->projectService->create($this->uid(), $this->request->getParams());
             return new JSONResponse(['success' => true, 'id' => $id], 201);
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|\DomainException $e) {
             return new JSONResponse(['error' => $e->getMessage()], 400);
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function updateProject(int $id): JSONResponse {
         try {
             $this->projectService->update($this->uid(), $id, $this->request->getParams());
@@ -96,7 +98,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function deleteProject(int $id): JSONResponse {
         try {
             $this->projectService->archive($this->uid(), $id);
@@ -106,7 +108,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function entries(): JSONResponse {
         try {
             [$from, $to] = $this->range();
@@ -116,7 +118,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function createEntry(): JSONResponse {
         try {
             $id = $this->entryService->create($this->uid(), $this->request->getParams());
@@ -126,7 +128,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function updateEntry(string $type, int $id): JSONResponse {
         try {
             // Nextcloud decodes JSON request bodies when getParams() is accessed.
@@ -139,16 +141,13 @@ class ApiController extends Controller {
         } catch (\Throwable $e) {
             $this->logger->error('Failed to update time entry.', [
                 'app' => 'worktracker',
-                'userId' => $this->userSession->getUser()?->getUID(),
-                'entryType' => $type,
-                'entryId' => $id,
-                'exception' => $e,
+                'exceptionClass' => get_class($e),
             ]);
             return new JSONResponse(['error' => 'Die Zeitbuchung konnte nicht gespeichert werden.'], 500);
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function deleteEntry(string $type, int $id): JSONResponse {
         try {
             $this->entryService->delete($this->uid(), $type, $id);
@@ -158,10 +157,8 @@ class ApiController extends Controller {
         }
     }
 
-    /**
-     * @NoAdminRequired
-     * @NoCSRFRequired
-     */
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
     public function exportCsv(): RawResponse {
         try {
             [$from, $to] = $this->range();
@@ -172,13 +169,13 @@ class ApiController extends Controller {
         return new RawResponse($csv, 200, [
             'Content-Type' => 'text/csv; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="worktracker.csv"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
-    /**
-     * @NoAdminRequired
-     * @NoCSRFRequired
-     */
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
     public function exportXlsx(): RawResponse {
         try {
             [$from, $to] = $this->range();
@@ -186,6 +183,8 @@ class ApiController extends Controller {
             return new RawResponse($xlsx, 200, [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
             ]);
         } catch (\InvalidArgumentException $e) {
             return new RawResponse($e->getMessage(), 400, [
@@ -194,8 +193,7 @@ class ApiController extends Controller {
         } catch (\Throwable $e) {
             $this->logger->error('Failed to generate XLSX export.', [
                 'app' => 'worktracker',
-                'userId' => $this->userSession->getUser()?->getUID(),
-                'exception' => $e,
+                'exceptionClass' => get_class($e),
             ]);
             return new RawResponse('Der Excel-Export konnte nicht erstellt werden. Bitte wende Dich an die Administration.', 500, [
                 'Content-Type' => 'text/plain; charset=utf-8',
@@ -215,9 +213,9 @@ class ApiController extends Controller {
     }
 
     private function range(): array {
-        $from = (int)$this->request->getParam('from', strtotime('first day of this month 00:00:00'));
-        $to = (int)$this->request->getParam('to', time() + 1);
-        if ($from <= 0 || $to <= $from || $to - $from > 3660 * 86400 || $to > time() + 3660 * 86400) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
+        $from = filter_var($this->request->getParam('from', strtotime('first day of this month 00:00:00')), FILTER_VALIDATE_INT);
+        $to = filter_var($this->request->getParam('to', time() + 1), FILTER_VALIDATE_INT);
+        if ($from === false || $to === false || $from <= 0 || $to <= $from || $to - $from > 3660 * 86400 || $to > time() + 3660 * 86400) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
         return [$from, $to];
     }
 

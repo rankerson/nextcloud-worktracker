@@ -5,23 +5,27 @@ namespace OCA\WorkTracker\Service;
 
 use OCP\IDBConnection;
 use OCP\IUserManager;
-use OCP\IConfig;
+use OCP\IGroupManager;
 
 class ProjectService {
     public function __construct(
         private IDBConnection $db,
         private IUserManager $userManager,
-        private IConfig $config,
+        private IGroupManager $groups,
     ) {
     }
 
     public function create(string $uid, array $data): int {
-        $name = trim((string)($data['name'] ?? ''));
+        $name = $this->nullableString($data['name'] ?? null, 255) ?? '';
         if ($name === '' || mb_strlen($name) > 255) throw new \InvalidArgumentException('Bitte einen Projektnamen mit maximal 255 Zeichen angeben.');
         $validFrom = $this->dateOrNull($data['valid_from'] ?? null);
         $validUntil = $this->dateOrNull($data['valid_until'] ?? null);
         if ($validFrom !== null && $validUntil !== null && $validUntil < $validFrom) throw new \InvalidArgumentException('Das Gültig-bis-Datum liegt vor dem Gültig-ab-Datum.');
+        $global = $data['is_global'] ?? false;
+        if (!is_bool($global)) throw new \InvalidArgumentException('Ungültiger Projektbereich.');
+        if ($global && !$this->groups->isAdmin($uid)) throw new \DomainException('Nur Administratoren können globale Projekte anlegen.');
         $shares = $this->normalizeShares($uid, $data['shared_with'] ?? []);
+        if ($global && $shares !== []) throw new \InvalidArgumentException('Globale Projekte sind bereits für alle Benutzer verfügbar.');
         $now = time();
         $this->db->beginTransaction();
         try {
@@ -37,10 +41,11 @@ class ProjectService {
                 'color' => $qb->createNamedParameter($this->nullableString($data['color'] ?? null, 16)),
                 'sort_order' => $qb->createNamedParameter((int)($data['sort_order'] ?? 0)),
                 'is_shared' => $qb->createNamedParameter(0),
+                'is_global' => $qb->createNamedParameter($global ? 1 : 0),
                 'created_at' => $qb->createNamedParameter($now),
                 'updated_at' => $qb->createNamedParameter($now),
             ])->executeStatement();
-            $id = (int)$this->db->lastInsertId('*PREFIX*worktracker_projects');
+            $id = $qb->getLastInsertId();
             $this->replaceShares($id, $shares);
             $this->db->commit();
             return $id;
@@ -51,9 +56,11 @@ class ProjectService {
     }
 
     public function update(string $uid, int $id, array $data): void {
-        $this->assertOwner($uid, $id);
+        $project = $this->assertManager($uid, $id);
+        $global = (bool)$project['is_global'];
+        if (array_key_exists('is_global', $data) && $data['is_global'] !== $global) throw new \InvalidArgumentException('Der Projektbereich kann nicht geändert werden.');
         $fields = [
-            'name' => trim((string)($data['name'] ?? '')),
+            'name' => $this->nullableString($data['name'] ?? null, 255) ?? '',
             'code' => $this->nullableString($data['code'] ?? null, 64),
             'wbs' => $this->nullableString($data['wbs'] ?? null, 128),
             'description' => $this->nullableString($data['description'] ?? null, 4000),
@@ -65,6 +72,7 @@ class ProjectService {
         if ($fields['name'] === '' || mb_strlen($fields['name']) > 255) throw new \InvalidArgumentException('Ungültiger Projektname.');
         if ($fields['valid_from'] !== null && $fields['valid_until'] !== null && $fields['valid_until'] < $fields['valid_from']) throw new \InvalidArgumentException('Das Gültig-bis-Datum liegt vor dem Gültig-ab-Datum.');
         $shares = array_key_exists('shared_with', $data) ? $this->normalizeShares($uid, $data['shared_with']) : null;
+        if ($global && $shares !== null && $shares !== []) throw new \InvalidArgumentException('Globale Projekte benötigen keine einzelnen Freigaben.');
         $this->db->beginTransaction();
         try {
             $qb = $this->db->getQueryBuilder();
@@ -72,7 +80,7 @@ class ProjectService {
             foreach ($fields as $key => $value) $qb->set($key, $qb->createNamedParameter($value));
             $qb->set('updated_at', $qb->createNamedParameter(time()))
                 ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
-                ->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($uid)))
+                ->andWhere($qb->expr()->eq('is_global', $qb->createNamedParameter($global ? 1 : 0)))
                 ->executeStatement();
             if ($shares !== null) $this->replaceShares($id, $shares);
             $this->db->commit();
@@ -83,34 +91,34 @@ class ProjectService {
     }
 
     public function archive(string $uid, int $id): void {
-        $this->assertOwner($uid, $id);
-        // Historical intervals keep their project reference. Archiving is represented
-        // by ending validity today instead of deleting the project.
-        $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
-        $today = (new \DateTimeImmutable('now', new \DateTimeZone($timezone)))->format('Y-m-d');
+        $project = $this->assertManager($uid, $id);
+        // Keep dates and project references intact, but prevent new live bookings.
         $qb = $this->db->getQueryBuilder();
         $qb->update('worktracker_projects')
-            ->set('valid_until', $qb->createNamedParameter($today))
+            ->set('archived', $qb->createNamedParameter(1))
             ->set('updated_at', $qb->createNamedParameter(time()))
             ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
-            ->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($uid)))
+            ->andWhere($qb->expr()->eq('is_global', $qb->createNamedParameter((int)$project['is_global'])))
             ->executeStatement();
     }
 
-    private function assertOwner(string $uid, int $id): void {
+    private function assertManager(string $uid, int $id): array {
         $qb = $this->db->getQueryBuilder();
-        $qb->select('id')->from('worktracker_projects')
+        $qb->select('owner_uid', 'is_global')->from('worktracker_projects')
             ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
-            ->andWhere($qb->expr()->eq('owner_uid', $qb->createNamedParameter($uid)))
             ->setMaxResults(1);
-        if (!$qb->executeQuery()->fetch()) {
+        $result = $qb->executeQuery();
+        $row = $result->fetch();
+        $result->closeCursor();
+        if (!$row || ((bool)$row['is_global'] ? !$this->groups->isAdmin($uid) : $row['owner_uid'] !== $uid)) {
             throw new \DomainException('Projekt nicht gefunden oder keine Änderungsberechtigung.');
         }
+        return $row;
     }
 
     /** @return list<string> */
     private function normalizeShares(string $ownerUid, mixed $users): array {
-        if (!is_array($users)) throw new \InvalidArgumentException('shared_with muss eine Liste von Benutzer-IDs sein.');
+        if (!is_array($users) || count($users) > 100) throw new \InvalidArgumentException('shared_with muss eine Liste von Benutzer-IDs sein.');
         $normalized = [];
         foreach ($users as $userId) {
             if (!is_string($userId) && !is_int($userId)) throw new \InvalidArgumentException('Ungültige Benutzer-ID in der Projektfreigabe.');
@@ -147,7 +155,7 @@ class ProjectService {
 
     private function dateOrNull(mixed $value): ?string {
         if ($value === null || $value === '') return null;
-        $value = (string)$value;
+        if (!is_string($value)) throw new \InvalidArgumentException('Ungültiger Datumswert.');
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
         if (!$date || $date->format('Y-m-d') !== $value) {
             throw new \InvalidArgumentException('Datumswerte müssen im Format JJJJ-MM-TT angegeben werden.');
@@ -156,9 +164,10 @@ class ProjectService {
     }
 
     private function nullableString(mixed $value, int $maxLength): ?string {
-        $value = trim((string)($value ?? ''));
+        if ($value !== null && !is_string($value)) throw new \InvalidArgumentException('Ungültiges Projektfeld.');
+        $value = trim($value ?? '');
         if ($value === '') return null;
-        if (mb_strlen($value) > $maxLength) {
+        if (mb_strlen($value) > $maxLength || !mb_check_encoding($value, 'UTF-8') || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $value)) {
             throw new \InvalidArgumentException('Ein Projektfeld überschreitet die zulässige Länge.');
         }
         return $value;

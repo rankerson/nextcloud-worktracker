@@ -48,14 +48,14 @@ class SummaryService {
             $tz = new \DateTimeZone($timezone ?: 'UTC');
             $start = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->getTimestamp();
             $end = (new \DateTimeImmutable($date . ' 00:00:00', $tz))->modify('+1 day')->getTimestamp();
-            $now = time();
+            $now = TimeMath::minuteTimestamp(time());
 
             $grossWork = $this->sumOverlap('worktracker_work', $uid, $start, $end, $now);
             $pauseExact = 0;
             $pauseRounded = 0;
             foreach ($this->fetchIntervals('worktracker_pauses', $uid, $start, $end) as $pause) {
-                $pauseStart = (int)$pause['start_ts'];
-                $pauseEnd = (int)($pause['end_ts'] ?? $now);
+                $pauseStart = TimeMath::minuteTimestamp((int)$pause['start_ts']);
+                $pauseEnd = TimeMath::minuteTimestamp((int)($pause['end_ts'] ?? $now));
                 $overlapStart = max($start, $pauseStart);
                 $overlapEnd = min($end, $pauseEnd);
                 if ($overlapEnd <= $overlapStart) continue;
@@ -76,8 +76,8 @@ class SummaryService {
             $this->deleteProjectDays($uid, $date);
             $totals = [];
             foreach ($this->fetchProjectIntervals($uid, $start, $end) as $row) {
-                $s = max($start, (int)$row['start_ts']);
-                $e = min($end, (int)($row['end_ts'] ?? $now));
+                $s = max($start, TimeMath::minuteTimestamp((int)$row['start_ts']));
+                $e = min($end, TimeMath::minuteTimestamp((int)($row['end_ts'] ?? $now)));
                 if ($e > $s) {
                     $pid = (int)$row['project_id'];
                     $totals[$pid] = ($totals[$pid] ?? 0) + ($e - $s);
@@ -123,8 +123,8 @@ class SummaryService {
     private function sumOverlap(string $table, string $uid, int $start, int $end, int $now): int {
         $sum = 0;
         foreach ($this->fetchIntervals($table, $uid, $start, $end) as $row) {
-            $s = max($start, (int)$row['start_ts']);
-            $e = min($end, (int)($row['end_ts'] ?? $now));
+            $s = max($start, TimeMath::minuteTimestamp((int)$row['start_ts']));
+            $e = min($end, TimeMath::minuteTimestamp((int)($row['end_ts'] ?? $now)));
             if ($e > $s) $sum += $e - $s;
         }
         return $sum;

@@ -40,14 +40,14 @@ class EntryService {
                 ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
                 ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($to)))
                 ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($from))))
-                ->orderBy('start_ts', 'ASC');
+                ->orderBy('start_ts', 'ASC')->setMaxResults(50001);
             $result = $qb->executeQuery();
             while ($row = $result->fetch()) {
                 $item = [
                     'id' => (int)$row['id'],
                     'type' => $type,
-                    'start_ts' => (int)$row['start_ts'],
-                    'end_ts' => $row['end_ts'] === null ? null : (int)$row['end_ts'],
+                    'start_ts' => TimeMath::minuteTimestamp((int)$row['start_ts']),
+                    'end_ts' => $row['end_ts'] === null ? null : TimeMath::minuteTimestamp((int)$row['end_ts']),
                 ];
                 if ($type === 'project') {
                     $projectId = (int)$row['project_id'];
@@ -57,6 +57,10 @@ class EntryService {
                 }
                 if ($type === 'pause') $item['rounded_seconds'] = (int)$row['rounded_seconds'];
                 $entries[] = $item;
+                if (count($entries) > 50000) {
+                    $result->closeCursor();
+                    throw new \InvalidArgumentException('Zu viele Einträge. Bitte einen kürzeren Zeitraum auswählen.');
+                }
             }
             $result->closeCursor();
         }
@@ -103,7 +107,7 @@ class EntryService {
         $qb->insert($table);
         foreach ($values as $key => $value) $qb->setValue($key, $qb->createNamedParameter($value));
         $qb->executeStatement();
-        $id = (int)$this->db->lastInsertId('*PREFIX*' . $table);
+        $id = $qb->getLastInsertId();
         $this->rebuildAffectedDays($uid, $start, $end);
         return $id;
     }
@@ -114,7 +118,7 @@ class EntryService {
         $old = $this->findOwned($table, $uid, $id);
         if (!$old) throw new \DomainException('Zeitbuchung nicht gefunden.');
         [$start, $end] = $this->validateRange($data, $old['end_ts'] === null);
-        $validationEnd = $end ?? time();
+        $validationEnd = $end ?? TimeMath::minuteTimestamp(time());
         if ($validationEnd <= $start) {
             throw new \InvalidArgumentException('Beginn muss vor dem aktuellen Zeitpunkt bzw. dem Ende liegen.');
         }
@@ -134,7 +138,8 @@ class EntryService {
         }
         $qbProjectId = null;
         if ($type === 'project') {
-            $qbProjectId = $this->validateProject($uid, (int)($data['project_id'] ?? $old['project_id']));
+            $requestedProjectId = (int)($data['project_id'] ?? $old['project_id']);
+            $qbProjectId = $requestedProjectId === (int)$old['project_id'] ? $requestedProjectId : $this->validateProject($uid, $requestedProjectId);
             $qb->set('project_id', $qb->createNamedParameter($qbProjectId));
         }
         $qb->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
@@ -245,14 +250,15 @@ class EntryService {
             throw new \InvalidArgumentException('Der Beginn muss ein gültiger Zeitstempel sein.');
         }
         if ($allowOpen && ($endValue === null || $endValue === '')) {
-            $normalizedStart = intdiv((int)$start, 60) * 60;
+            $normalizedStart = TimeMath::minuteTimestamp((int)$start);
             if ($normalizedStart <= 0 || $normalizedStart > time() + 86400) throw new \InvalidArgumentException('Der Beginn liegt außerhalb des zulässigen Zeitbereichs.');
             return [$normalizedStart, null];
         }
-        $normalizedStart = intdiv((int)$start, 60) * 60;
+        $normalizedStart = TimeMath::minuteTimestamp((int)$start);
         $end = filter_var($endValue, FILTER_VALIDATE_INT);
         if ($end === false) throw new \InvalidArgumentException('Beginn und Ende müssen gültige Zeitstempel sein; das Ende muss nach dem Beginn liegen.');
-        $normalizedEnd = intdiv((int)$end, 60) * 60;
+        $normalizedEnd = TimeMath::minuteTimestamp((int)$end);
+        if ($normalizedStart <= 0 || $normalizedEnd > TimeMath::minuteTimestamp(time())) throw new \InvalidArgumentException('Zeitbuchungen müssen in der Vergangenheit oder aktuellen Minute liegen.');
         if ($normalizedEnd <= $normalizedStart) throw new \InvalidArgumentException('Beginn und Ende müssen nach der Minutenrundung einen positiven Zeitraum ergeben.');
         if ($normalizedEnd - $normalizedStart > 366 * 86400) throw new \InvalidArgumentException('Ein einzelner Zeiteintrag darf höchstens 366 Tage umfassen.');
         return [$normalizedStart, $normalizedEnd];
@@ -271,7 +277,7 @@ class EntryService {
         $qb->select(...$columns)->from($table)
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
-            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))));
+            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gte('end_ts', $qb->createNamedParameter($start + 60))));
         if ($excludeId !== null) $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
 
         // Pauses and project work are mutually exclusive even though they are
@@ -284,39 +290,42 @@ class EntryService {
             $other->select(...$otherColumns)->from($otherTable)
                 ->where($other->expr()->eq('user_id', $other->createNamedParameter($uid)))
                 ->andWhere($other->expr()->lt('start_ts', $other->createNamedParameter($end)))
-                ->andWhere($other->expr()->orX($other->expr()->isNull('end_ts'), $other->expr()->gt('end_ts', $other->createNamedParameter($start))))
+                ->andWhere($other->expr()->orX($other->expr()->isNull('end_ts'), $other->expr()->gte('end_ts', $other->createNamedParameter($start + 60))))
                 ->setMaxResults(1);
             $otherConflict = $other->executeQuery()->fetch();
             if ($otherConflict) {
                 $conflictType = $type === 'pause'
                     ? 'Projekt „' . $this->projectName((int)$otherConflict['project_id']) . '“'
                     : 'Pause';
-                throw new \DomainException('Die Buchung überschneidet sich mit ' . $conflictType . '.');
+                throw new \DomainException($this->conflictMessage($uid, $conflictType, $otherConflict));
             }
         }
 
         $qb->orderBy('start_ts', 'ASC')->setMaxResults(1);
         $conflict = $qb->executeQuery()->fetch();
         if ($conflict) {
-            $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
-            $tz = new \DateTimeZone($timezone);
-            $conflictStart = (new \DateTimeImmutable('@' . (int)$conflict['start_ts']))->setTimezone($tz);
-            $conflictEnd = $conflict['end_ts'] === null ? 'laufend' : (new \DateTimeImmutable('@' . (int)$conflict['end_ts']))->setTimezone($tz)->format('H:i');
             $subject = match ($type) {
                 'project' => 'Projekt „' . $this->projectName((int)$conflict['project_id']) . '“',
                 'pause' => 'Pause',
                 'work' => 'Arbeitszeit',
                 default => 'Zeitbuchung',
             };
-            throw new \DomainException(sprintf('Überschneidung mit %s am %s von %s bis %s.', $subject, $conflictStart->format('d.m.Y'), $conflictStart->format('H:i'), $conflictEnd));
+            throw new \DomainException($this->conflictMessage($uid, $subject, $conflict));
         }
+    }
+
+    private function conflictMessage(string $uid, string $subject, array $row): string {
+        $tz = new \DateTimeZone($this->timezone($uid));
+        $start = (new \DateTimeImmutable('@' . (int)$row['start_ts']))->setTimezone($tz);
+        $end = $row['end_ts'] === null ? 'laufend' : (new \DateTimeImmutable('@' . (int)$row['end_ts']))->setTimezone($tz)->format('d.m.Y H:i');
+        return sprintf('Überschneidung mit %s von %s bis %s.', $subject, $start->format('d.m.Y H:i'), $end);
     }
 
     private function isWithinWork(string $uid, int $start, int $end): bool {
         $qb = $this->db->getQueryBuilder();
         $qb->select('id')->from('worktracker_work')
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
-            ->andWhere($qb->expr()->lte('start_ts', $qb->createNamedParameter($start)))
+            ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($start + 60)))
             ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gte('end_ts', $qb->createNamedParameter($end))))
             ->setMaxResults(1);
         return (bool)$qb->executeQuery()->fetch();

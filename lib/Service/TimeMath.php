@@ -4,6 +4,10 @@ declare(strict_types=1);
 namespace OCA\WorkTracker\Service;
 
 final class TimeMath {
+    public static function minuteTimestamp(int $timestamp): int {
+        return (int)floor($timestamp / 60) * 60;
+    }
+
     public static function roundToQuarterHour(int $seconds): int {
         if ($seconds <= 0) {
             return 0;
