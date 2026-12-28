@@ -9,6 +9,7 @@ All notable changes to Work Tracker are documented here.
 - Expose share management to project owners; preserve historical corrections when a share is revoked.
 - Use minute precision in booking display, collision validation and duration calculation; preserve historical raw timestamps.
 - Reject invalid ranges, restrict export size, escape XML-disallowed characters, remove sensitive error details and prevent caching downloads.
+- Replace obsolete controller annotations with supported Nextcloud PHP attributes so non-admin users can access the app.
 - Correct the background-job constructor for Nextcloud 35 and avoid duplicate rows in lists of shared projects.
 - Validate Store metadata against the published schema and expand static, dependency, API and browser checks.
 - Improve the optional Docker installer's dry-run, version verification and backup handling.

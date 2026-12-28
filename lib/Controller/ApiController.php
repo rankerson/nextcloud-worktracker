@@ -9,6 +9,8 @@ use OCA\WorkTracker\Service\ProjectService;
 use OCA\WorkTracker\Service\TimeTrackingService;
 use OCA\WorkTracker\Http\RawResponse;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
@@ -28,7 +30,7 @@ class ApiController extends Controller {
         parent::__construct($appName, $request);
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function status(): JSONResponse {
         try {
             return new JSONResponse($this->timeService->getStatus($this->uid()));
@@ -37,37 +39,37 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startWork(): JSONResponse {
         return $this->run(fn() => $this->timeService->startWork($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopWork(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopWork($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startPause(): JSONResponse {
         return $this->run(fn() => $this->timeService->startPause($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopPause(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopPause($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function startProject(int $id): JSONResponse {
         return $this->run(fn() => $this->timeService->startProject($this->uid(), $id));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function stopProject(): JSONResponse {
         return $this->run(fn() => $this->timeService->stopProject($this->uid()));
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function listProjects(): JSONResponse {
         try {
             return new JSONResponse($this->timeService->listProjects($this->uid(), true));
@@ -76,7 +78,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function createProject(): JSONResponse {
         try {
             $id = $this->projectService->create($this->uid(), $this->request->getParams());
@@ -86,7 +88,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function updateProject(int $id): JSONResponse {
         try {
             $this->projectService->update($this->uid(), $id, $this->request->getParams());
@@ -96,7 +98,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function deleteProject(int $id): JSONResponse {
         try {
             $this->projectService->archive($this->uid(), $id);
@@ -106,7 +108,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function entries(): JSONResponse {
         try {
             [$from, $to] = $this->range();
@@ -116,7 +118,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function createEntry(): JSONResponse {
         try {
             $id = $this->entryService->create($this->uid(), $this->request->getParams());
@@ -126,7 +128,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function updateEntry(string $type, int $id): JSONResponse {
         try {
             // Nextcloud decodes JSON request bodies when getParams() is accessed.
@@ -145,7 +147,7 @@ class ApiController extends Controller {
         }
     }
 
-    /** @NoAdminRequired */
+    #[NoAdminRequired]
     public function deleteEntry(string $type, int $id): JSONResponse {
         try {
             $this->entryService->delete($this->uid(), $type, $id);
@@ -155,10 +157,8 @@ class ApiController extends Controller {
         }
     }
 
-    /**
-     * @NoAdminRequired
-     * @NoCSRFRequired
-     */
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
     public function exportCsv(): RawResponse {
         try {
             [$from, $to] = $this->range();
@@ -174,10 +174,8 @@ class ApiController extends Controller {
         ]);
     }
 
-    /**
-     * @NoAdminRequired
-     * @NoCSRFRequired
-     */
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
     public function exportXlsx(): RawResponse {
         try {
             [$from, $to] = $this->range();

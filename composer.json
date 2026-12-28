@@ -10,7 +10,8 @@
   },
   "autoload-dev": {
     "psr-4": {
-      "OCA\\WorkTracker\\Tests\\": "tests/"
+      "OCA\\WorkTracker\\Tests\\": "tests/",
+      "OCP\\": "vendor/nextcloud/ocp/OCP/"
     }
   },
   "require": {
