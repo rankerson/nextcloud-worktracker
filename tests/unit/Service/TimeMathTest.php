@@ -15,7 +15,19 @@ class TimeMathTest extends TestCase {
         $this->assertSame(1800, TimeMath::roundToQuarterHour(1350));
     }
 
-    public function testIntervalIsSplitAtLocalMidnight(): void {
+    public function testOpenIntervalDurationUsesCurrentTime(): void {
+        $this->assertSame(600, TimeMath::duration(1000, null, 1600));
+        $this->assertSame(0, TimeMath::duration(null, null, 1600));
+    }
+
+    public function testIntervalIsSplitAcrossSpringDstTransition(): void {
+        $start = (new \DateTimeImmutable('2026-03-29 01:30:00', new \DateTimeZone('Europe/Berlin')))->getTimestamp();
+        $end = (new \DateTimeImmutable('2026-03-29 03:30:00', new \DateTimeZone('Europe/Berlin')))->getTimestamp();
+        $parts = TimeMath::splitByLocalDay($start, $end, 'Europe/Berlin');
+        $this->assertSame(3600, $parts['2026-03-29']);
+    }
+
+    public function testIntervalIsSplitByLocalMidnight(): void {
         $start = (new \DateTimeImmutable('2026-11-09 23:30:00', new \DateTimeZone('Europe/Berlin')))->getTimestamp();
         $end = (new \DateTimeImmutable('2026-11-10 01:00:00', new \DateTimeZone('Europe/Berlin')))->getTimestamp();
         $parts = TimeMath::splitByLocalDay($start, $end, 'Europe/Berlin');

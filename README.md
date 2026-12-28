@@ -4,14 +4,14 @@ A multi-user time tracking app for Nextcloud 35+ with dashboard widget, project 
 
 ## Development status
 
-The canonical development branch is `main`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP, JavaScript and shell syntax and runs the PHPUnit unit tests.
+The canonical development branch is `main`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP 8.3 and 8.5, JavaScript and shell syntax, validates app metadata, audits Composer dependencies, runs PHPUnit and starts an isolated Nextcloud 35/PostgreSQL/Redis smoke-test environment.
 
 Automated syntax and unit tests do not replace integration testing against a real Nextcloud installation. Test upgrades and exports on a separate test instance before updating a production installation.
 
 ## Requirements
 
 - Nextcloud 35 or newer.
-- PHP 8.1 or newer.
+- The PHP version required by the installed Nextcloud release (Nextcloud 35 requires PHP 8.3 or newer).
 - Docker Engine on the host for the supplied installation and diagnostic scripts.
 - A running Nextcloud container with `/var/www/html/occ` and PHP available.
 - Personal and optionally shared projects, with validity dates and extensible metadata (including WBS element).
@@ -49,10 +49,10 @@ You can explicitly select a container, for example:
 NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
 ```
 
-The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects the branch from which the app code is installed; it defaults to `main`. This is independent of the branch from which you downloaded the installer. To install the app code from this feature branch while testing this pull request, use:
+The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects the branch from which the app code is installed; it defaults to `main`. This is independent of the branch from which you downloaded the installer. To install app code from a feature branch while testing a pull request, download the installer from main and set the target branch explicitly:
 
 ```bash
-WORKTRACKER_BRANCH=feature/docker-container-discovery-diagnostics bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/feature/docker-container-discovery-diagnostics/scripts/install-update.sh)
+WORKTRACKER_BRANCH=<branch-name> bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
 ```
 
 Before replacing an existing installation, the script creates a code backup under `/var/backups/nextcloud-worktracker`. It enables maintenance mode, copies the app from the selected branch, runs `occ upgrade`, enables the app and turns maintenance mode off. On failure it attempts to restore the previous app code. Database backups remain the responsibility of the Nextcloud backup process.
@@ -77,4 +77,13 @@ NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubuserconte
 
 ## Development target
 
-Nextcloud 35+, PHP 8.1+, Nextcloud database abstraction and background jobs. The scripts support Docker-based deployments and are not tied to Nextcloud AIO.
+Nextcloud 35+, the PHP version required by that release (8.3+ for Nextcloud 35), Nextcloud database abstraction and background jobs. The scripts support Docker-based deployments and are not tied to Nextcloud AIO.
+
+
+## Security and data integrity
+
+Time-tracking mutations are serialized per user through Nextcloud's locking provider and committed transactionally with their daily-summary updates. Manual intervals are checked for full interval overlap, including across local midnight, and pauses cannot overlap project-time bookings. Project-share replacements validate all recipients before changing existing shares and are transactional. CSV exports neutralize formula-like text cells; XLSX values are emitted as inline strings.
+
+## Release notes
+
+See [CHANGELOG.md](CHANGELOG.md) for changes in each release. Security issues should be reported privately using GitHub's vulnerability reporting feature where available; please do not publish exploit details in public issues.

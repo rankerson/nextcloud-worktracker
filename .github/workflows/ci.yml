@@ -10,17 +10,28 @@ on:
 jobs:
   php:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php-version: ['8.3', '8.5']
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: ${{ matrix.php-version }}
           coverage: none
           tools: composer:v2
       - name: Shell syntax check
         run: |
           bash -n scripts/install-update.sh
           bash -n scripts/diagnose.sh
+      - name: Validate app metadata and Composer manifest
+        run: |
+          php -r '$xml = simplexml_load_file("appinfo/info.xml"); if ($xml === false || (string)$xml->id !== "worktracker") { exit(1); }'
+          composer validate --no-check-lock --no-check-publish
+      - name: Check patch whitespace
+        run: git diff --check HEAD^1...HEAD
       - name: PHP syntax check
         run: |
           find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
@@ -30,5 +41,17 @@ jobs:
           node --check js/dashboard.js
       - name: Install test dependencies
         run: composer install --no-interaction --prefer-dist
+      - name: Audit Composer dependencies
+        run: composer audit --no-interaction
       - name: Run unit tests
         run: vendor/bin/phpunit tests/unit
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax check
+        run: bash -n tests/integration/run.sh
+      - name: Nextcloud 35 integration smoke test
+        run: bash tests/integration/run.sh

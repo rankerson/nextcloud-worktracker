@@ -163,8 +163,12 @@ class ApiController extends Controller {
      * @NoCSRFRequired
      */
     public function exportCsv(): RawResponse {
-        [$from, $to] = $this->range();
-        $csv = $this->exportService->csv($this->exportService->rows($this->uid(), $from, $to));
+        try {
+            [$from, $to] = $this->range();
+            $csv = $this->exportService->csv($this->exportService->rows($this->uid(), $from, $to));
+        } catch (\InvalidArgumentException $e) {
+            return new RawResponse($e->getMessage(), 400, ['Content-Type' => 'text/plain; charset=utf-8']);
+        }
         return new RawResponse($csv, 200, [
             'Content-Type' => 'text/csv; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="worktracker.csv"',
@@ -213,7 +217,7 @@ class ApiController extends Controller {
     private function range(): array {
         $from = (int)$this->request->getParam('from', strtotime('first day of this month 00:00:00'));
         $to = (int)$this->request->getParam('to', time() + 1);
-        if ($from <= 0 || $to <= $from) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
+        if ($from <= 0 || $to <= $from || $to - $from > 3660 * 86400 || $to > time() + 3660 * 86400) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
         return [$from, $to];
     }
 

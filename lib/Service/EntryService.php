@@ -5,6 +5,7 @@ namespace OCA\WorkTracker\Service;
 
 use OCP\IDBConnection;
 use OCP\IConfig;
+use OCP\Lock\ILockingProvider;
 
 class EntryService {
     private const TABLES = [
@@ -18,12 +19,18 @@ class EntryService {
         private TimeTrackingService $timeService,
         private SummaryService $summaryService,
         private IConfig $config,
+        private ILockingProvider $lockingProvider,
     ) {
+    }
+
+    public function timezone(string $uid): string {
+        return $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
     }
 
     public function list(string $uid, int $from, int $to): array {
         if ($to <= $from) throw new \InvalidArgumentException('Ungültiger Zeitraum.');
         $entries = [];
+        $projectNames = [];
         foreach (self::TABLES as $type => $table) {
             $columns = ['id', 'start_ts', 'end_ts'];
             if ($type === 'project') $columns[] = 'project_id';
@@ -43,8 +50,10 @@ class EntryService {
                     'end_ts' => $row['end_ts'] === null ? null : (int)$row['end_ts'],
                 ];
                 if ($type === 'project') {
-                    $item['project_id'] = (int)$row['project_id'];
-                    $item['project_name'] = $this->projectName((int)$row['project_id']);
+                    $projectId = (int)$row['project_id'];
+                    $item['project_id'] = $projectId;
+                    $projectNames[$projectId] ??= $this->projectName($projectId);
+                    $item['project_name'] = $projectNames[$projectId];
                 }
                 if ($type === 'pause') $item['rounded_seconds'] = (int)$row['rounded_seconds'];
                 $entries[] = $item;
@@ -56,6 +65,24 @@ class EntryService {
     }
 
     public function create(string $uid, array $data): int {
+        return $this->withUserLock($uid, function () use ($uid, $data): int {
+            return $this->createUnlocked($uid, $data);
+        });
+    }
+
+    public function update(string $uid, string $type, int $id, array $data): void {
+        $this->withUserLock($uid, function () use ($uid, $type, $id, $data): void {
+            $this->updateUnlocked($uid, $type, $id, $data);
+        });
+    }
+
+    public function delete(string $uid, string $type, int $id): void {
+        $this->withUserLock($uid, function () use ($uid, $type, $id): void {
+            $this->deleteUnlocked($uid, $type, $id);
+        });
+    }
+
+    private function createUnlocked(string $uid, array $data): int {
         $type = (string)($data['type'] ?? '');
         $table = self::TABLES[$type] ?? null;
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
@@ -81,7 +108,7 @@ class EntryService {
         return $id;
     }
 
-    public function update(string $uid, string $type, int $id, array $data): void {
+    private function updateUnlocked(string $uid, string $type, int $id, array $data): void {
         $table = self::TABLES[$type] ?? null;
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
         $old = $this->findOwned($table, $uid, $id);
@@ -132,7 +159,7 @@ class EntryService {
         $this->rebuildAffectedDays($uid, $start, $end ?? time());
     }
 
-    public function delete(string $uid, string $type, int $id): void {
+    private function deleteUnlocked(string $uid, string $type, int $id): void {
         $table = self::TABLES[$type] ?? null;
         if ($table === null) throw new \InvalidArgumentException('Unbekannter Buchungstyp.');
         $old = $this->findOwned($table, $uid, $id);
@@ -149,7 +176,8 @@ class EntryService {
             ->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))
             ->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->executeStatement();
-        $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? $old['start_ts']));
+        // Rebuild every day touched by a previously open interval as well.
+        $this->rebuildAffectedDays($uid, (int)$old['start_ts'], (int)($old['end_ts'] ?? time()));
     }
 
     private function validateWorkContainsEntries(
@@ -217,81 +245,70 @@ class EntryService {
             throw new \InvalidArgumentException('Der Beginn muss ein gültiger Zeitstempel sein.');
         }
         if ($allowOpen && ($endValue === null || $endValue === '')) {
-            return [intdiv((int)$start, 60) * 60, null];
+            $normalizedStart = intdiv((int)$start, 60) * 60;
+            if ($normalizedStart <= 0 || $normalizedStart > time() + 86400) throw new \InvalidArgumentException('Der Beginn liegt außerhalb des zulässigen Zeitbereichs.');
+            return [$normalizedStart, null];
         }
+        $normalizedStart = intdiv((int)$start, 60) * 60;
         $end = filter_var($endValue, FILTER_VALIDATE_INT);
-        if ($end === false || $end <= $start) {
-            throw new \InvalidArgumentException('Beginn und Ende müssen gültige Zeitstempel sein; das Ende muss nach dem Beginn liegen.');
-        }
-        return [intdiv((int)$start, 60) * 60, intdiv((int)$end, 60) * 60];
+        if ($end === false) throw new \InvalidArgumentException('Beginn und Ende müssen gültige Zeitstempel sein; das Ende muss nach dem Beginn liegen.');
+        $normalizedEnd = intdiv((int)$end, 60) * 60;
+        if ($normalizedEnd <= $normalizedStart) throw new \InvalidArgumentException('Beginn und Ende müssen nach der Minutenrundung einen positiven Zeitraum ergeben.');
+        if ($normalizedEnd - $normalizedStart > 366 * 86400) throw new \InvalidArgumentException('Ein einzelner Zeiteintrag darf höchstens 366 Tage umfassen.');
+        return [$normalizedStart, $normalizedEnd];
     }
 
     private function validateNoOverlap(string $uid, string $type, int $start, int $end, ?int $excludeId = null): void {
-        if ($type === 'pause' || $type === 'project') {
-            if (!$this->isWithinWork($uid, $start, $end)) {
-                throw new \DomainException('Pausen und Projektzeiten müssen vollständig innerhalb einer Arbeitszeit liegen.');
-            }
+        if (($type === 'pause' || $type === 'project') && !$this->isWithinWork($uid, $start, $end)) {
+            throw new \DomainException('Pausen und Projektzeiten müssen vollständig innerhalb einer Arbeitszeit liegen.');
         }
+        // Complete interval predicate: catches cross-midnight overlaps without
+        // constructing an unbounded per-day OR expression.
         $table = self::TABLES[$type];
-        $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
-        $tz = new \DateTimeZone($timezone);
-
-        // Restrict overlap checks to the local calendar day(s) touched by this
-        // booking. Use the user's timezone, including DST-aware day boundaries.
-        $firstDay = (new \DateTimeImmutable('@' . $start))->setTimezone($tz)->setTime(0, 0);
-        $lastDay = (new \DateTimeImmutable('@' . max($start, $end - 1)))->setTimezone($tz)->setTime(0, 0);
-
         $qb = $this->db->getQueryBuilder();
-        $dayConditions = [];
-        for ($day = $firstDay; $day <= $lastDay; $day = $day->modify('+1 day')) {
-            $dayStart = $day->getTimestamp();
-            $dayEnd = $day->modify('+1 day')->getTimestamp();
-            // A booking belongs to the local calendar day on which it starts.
-            // Do not let entries assigned to another day block this day's edit.
-            $dayConditions[] = $qb->expr()->andX(
-                $qb->expr()->gte('start_ts', $qb->createNamedParameter($dayStart)),
-                $qb->expr()->lt('start_ts', $qb->createNamedParameter($dayEnd))
-            );
-        }
-
         $columns = ['id', 'start_ts', 'end_ts'];
-        if ($type === 'project') {
-            $columns[] = 'project_id';
-        }
+        if ($type === 'project') $columns[] = 'project_id';
         $qb->select(...$columns)->from($table)
             ->where($qb->expr()->eq('user_id', $qb->createNamedParameter($uid)))
             ->andWhere($qb->expr()->lt('start_ts', $qb->createNamedParameter($end)))
-            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))))
-            ->andWhere($qb->expr()->orX(...$dayConditions));
-        if ($excludeId !== null) {
-            $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
+            ->andWhere($qb->expr()->orX($qb->expr()->isNull('end_ts'), $qb->expr()->gt('end_ts', $qb->createNamedParameter($start))));
+        if ($excludeId !== null) $qb->andWhere($qb->expr()->neq('id', $qb->createNamedParameter($excludeId)));
+
+        // Pauses and project work are mutually exclusive even though they are
+        // stored in separate tables. Manual edits must preserve that invariant too.
+        if ($type === 'pause' || $type === 'project') {
+            $otherTable = $type === 'pause' ? 'worktracker_project_times' : 'worktracker_pauses';
+            $other = $this->db->getQueryBuilder();
+            $otherColumns = ['id', 'start_ts', 'end_ts'];
+            if ($type === 'pause') $otherColumns[] = 'project_id';
+            $other->select(...$otherColumns)->from($otherTable)
+                ->where($other->expr()->eq('user_id', $other->createNamedParameter($uid)))
+                ->andWhere($other->expr()->lt('start_ts', $other->createNamedParameter($end)))
+                ->andWhere($other->expr()->orX($other->expr()->isNull('end_ts'), $other->expr()->gt('end_ts', $other->createNamedParameter($start))))
+                ->setMaxResults(1);
+            $otherConflict = $other->executeQuery()->fetch();
+            if ($otherConflict) {
+                $conflictType = $type === 'pause'
+                    ? 'Projekt „' . $this->projectName((int)$otherConflict['project_id']) . '“'
+                    : 'Pause';
+                throw new \DomainException('Die Buchung überschneidet sich mit ' . $conflictType . '.');
+            }
         }
 
-        // Return the first actual conflicting row so the user can identify it.
         $qb->orderBy('start_ts', 'ASC')->setMaxResults(1);
         $conflict = $qb->executeQuery()->fetch();
         if ($conflict) {
             $timezone = $this->config->getUserValue($uid, 'core', 'timezone', 'UTC') ?: 'UTC';
             $tz = new \DateTimeZone($timezone);
             $conflictStart = (new \DateTimeImmutable('@' . (int)$conflict['start_ts']))->setTimezone($tz);
-            $conflictEnd = $conflict['end_ts'] === null
-                ? 'laufend'
-                : (new \DateTimeImmutable('@' . (int)$conflict['end_ts']))->setTimezone($tz)->format('H:i:s');
-
+            $conflictEnd = $conflict['end_ts'] === null ? 'laufend' : (new \DateTimeImmutable('@' . (int)$conflict['end_ts']))->setTimezone($tz)->format('H:i');
             $subject = match ($type) {
                 'project' => 'Projekt „' . $this->projectName((int)$conflict['project_id']) . '“',
                 'pause' => 'Pause',
                 'work' => 'Arbeitszeit',
                 default => 'Zeitbuchung',
             };
-
-            throw new \DomainException(sprintf(
-                'Überschneidung mit %s am %s von %s bis %s.',
-                $subject,
-                $conflictStart->format('d.m.Y'),
-                $conflictStart->format('H:i'),
-                $conflictEnd
-            ));
+            throw new \DomainException(sprintf('Überschneidung mit %s am %s von %s bis %s.', $subject, $conflictStart->format('d.m.Y'), $conflictStart->format('H:i'), $conflictEnd));
         }
     }
 
@@ -336,9 +353,34 @@ class EntryService {
         $tz = new \DateTimeZone($timezone);
         $first = (new \DateTimeImmutable('@' . $start))->setTimezone($tz)->setTime(0, 0);
         $last = (new \DateTimeImmutable('@' . max($start, $end - 1)))->setTimezone($tz)->setTime(0, 0);
-        $days = 0;
-        for ($day = $first; $day <= $last && $days < 370; $day = $day->modify('+1 day'), $days++) {
+        if ($first->diff($last)->days > 3660) {
+            throw new \InvalidArgumentException('Der zu aktualisierende Zeitraum darf höchstens zehn Jahre umfassen.');
+        }
+        for ($day = $first; $day <= $last; $day = $day->modify('+1 day')) {
             $this->summaryService->rebuildDay($uid, $day->format('Y-m-d'), $timezone);
         }
     }
+    private function withUserLock(string $uid, callable $operation): mixed {
+        $key = 'worktracker/user/' . hash('sha256', $uid);
+        try {
+            $this->lockingProvider->acquireLock($key, \OCP\Lock\ILockingProvider::LOCK_EXCLUSIVE, 'Work Tracker user ' . $uid);
+        } catch (\OCP\Lock\LockedException $e) {
+            throw new \DomainException('Die Zeiterfassung wird gerade bearbeitet. Bitte versuche es erneut.');
+        }
+        try {
+            $this->db->beginTransaction();
+            try {
+                $result = $operation();
+                $this->db->commit();
+                return $result;
+            } catch (\Throwable $e) {
+                $this->db->rollBack();
+                throw $e;
+            }
+        } finally {
+            $this->lockingProvider->releaseLock($key, \OCP\Lock\ILockingProvider::LOCK_EXCLUSIVE);
+        }
+    }
+
+
 }
