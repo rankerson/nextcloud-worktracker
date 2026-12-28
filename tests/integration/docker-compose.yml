@@ -33,4 +33,4 @@ services:
     ports:
       - "127.0.0.1::80"
     volumes:
-      - ${WORKTRACKER_APP_PATH:-../..}:/var/www/html/custom_apps/worktracker
+      - ${WORKTRACKER_APP_PATH:?disposable test app directory required}:/var/www/html/custom_apps

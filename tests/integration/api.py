@@ -23,7 +23,7 @@ NAME = "<img src=x onerror=alert(1)> synthetic project"
 
 
 class Client:
-    def __init__(self, browser, uid):
+    def __init__(self, browser, uid, app_page=True):
         self.context = browser.new_context()
         self.page = self.context.new_page()
         self.page.goto(BASE + "/index.php/login")
@@ -31,7 +31,8 @@ class Client:
         self.page.locator('input[name="password"]').fill(PASSWORD)
         self.page.locator('button[type="submit"], input[type="submit"]').first.click()
         self.page.wait_for_function("() => window.OC && OC.currentUser === " + repr(uid), timeout=60000)
-        self.page.goto(BASE + "/index.php/apps/worktracker/")
+        if app_page:
+            self.page.goto(BASE + "/index.php/apps/worktracker/")
         self.page.wait_for_function("() => window.OC && !!OC.requestToken")
         self.token = self.page.evaluate("OC.requestToken")
         self.session = requests.Session()
@@ -170,9 +171,9 @@ def run(browser):
         alice.page.emulate_media(color_scheme=scheme)
         alice.page.reload()
         alice.page.get_by_text(NAME, exact=True).first.wait_for(timeout=60000)
-        alice.page.screenshot(path=f"reports/worktracker-{scheme}.png", full_page=True)
+        alice.page.screenshot(path=f"reports/worktracker-{scheme}.png", full_page=True, animations="disabled")
     alice.page.set_viewport_size({"width": 390, "height": 844})
-    alice.page.screenshot(path="reports/worktracker-mobile.png", full_page=True)
+    alice.page.screenshot(path="reports/worktracker-mobile.png", full_page=True, animations="disabled")
 
     alice.json("DELETE", f"entries/project/{project}")
     alice.json("DELETE", f"entries/pause/{pause}")
@@ -186,6 +187,12 @@ def run(browser):
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     try:
-        run(browser)
+        if os.environ.get("WORKTRACKER_ACCOUNT_CHECK") == "1":
+            retired = Client(browser, "wt_retired", app_page=False)
+            retired.call("GET", "entries" + RANGE, expected=403)
+            retired.call("POST", "work/start", {}, expected=403)
+            print("PASS deleted/recreated UID denied without deleting records")
+        else:
+            run(browser)
     finally:
         browser.close()

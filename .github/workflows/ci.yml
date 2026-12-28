@@ -85,7 +85,11 @@ jobs:
           pip install 'owasp-depscan==7.0.0'
           depscan version
           depscan vdb download --flavor app-only
-          depscan scan "$PWD" --reports-dir "$PWD/reports"
+          # Only root Composer dependencies (including development tools), not nested
+          # manifests inside the Nextcloud API stubs or OS packages of CI containers.
+          scope=$(mktemp -d)
+          cp composer.json composer.lock "$scope/"
+          depscan scan "$scope" -t php --profile quick --no-universal --vdb-flavor app-only --reports-dir "$PWD/reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

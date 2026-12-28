@@ -3,18 +3,18 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
-APP_COPY="${RUNNER_TEMP:-/tmp}/worktracker-integration-${GITHUB_RUN_ID:-$(date +%s)-$$}"
-rm -rf -- "$APP_COPY"
+APP_HOME="$(mktemp -d "${RUNNER_TEMP:-/tmp}/worktracker-ci-app.XXXXXXXX")"
+APP_COPY="$APP_HOME/worktracker"
 mkdir -p "$APP_COPY"
 tar -C "$SCRIPT_DIR/../.." --exclude=.git --exclude=.github --exclude=tests --exclude=scripts -cf - . | tar -C "$APP_COPY" -xf -
-export WORKTRACKER_APP_PATH="$APP_COPY"
+export WORKTRACKER_APP_PATH="$APP_HOME"
 COMPOSE=(docker compose -p "worktracker-ci-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}" -f "$COMPOSE_FILE")
 ZAP_NAME="worktracker-zap-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 
 cleanup() {
     if [[ "${WORKTRACKER_ZAP:-0}" == 1 ]]; then docker rm -f "$ZAP_NAME" >/dev/null 2>&1 || true; fi
     "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    rm -rf -- "$APP_COPY"
+    rm -rf -- "$APP_HOME"
 }
 trap cleanup EXIT
 
@@ -23,6 +23,10 @@ if [[ "${WORKTRACKER_UPGRADE:-0}" == 1 ]]; then
     mkdir -p "$APP_COPY"
     git -C "$SCRIPT_DIR/../.." archive 7e174cd12db0be3aa5088f0e5ff313a08ab33bf9 | tar -C "$APP_COPY" -xf -
 fi
+
+# The disposable bind mount must be writable by www-data for OCC removal.
+chmod a+rwx "$APP_HOME"
+chmod -R a+rwX "$APP_COPY"
 
 echo "[INFO] Starte eine isolierte Nextcloud-35/PostgreSQL/Redis-Testumgebung ..."
 "${COMPOSE[@]}" up -d
@@ -44,6 +48,8 @@ fi
 
 echo "[INFO] Aktiviere Work Tracker und prüfe App-Pfad und Aktivierung ..."
 "${COMPOSE[@]}" exec -T -u www-data nextcloud php occ config:system:set appcodechecker --type=boolean --value=true
+# Do not let the disposable Nextcloud welcome wizard obscure theme screenshots.
+"${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:disable firstrunwizard
 "${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:enable worktracker
 for user in wt_alice wt_bob; do
     "${COMPOSE[@]}" exec -T -u www-data -e OC_PASS=integration-only nextcloud php occ user:add --password-from-env "$user"
@@ -101,4 +107,25 @@ if [[ "${WORKTRACKER_ZAP:-0}" == 1 ]]; then
 fi
 "${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:disable worktracker
 "${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:enable worktracker
-echo "[SUCCESS] App-Aktivierung, Datenbankmigration und API-Tests erfolgreich."
+# Only synthetic data in the disposable fixture: verify account retirement and
+# retain data across actual app removal and reinstallation.
+"${COMPOSE[@]}" exec -T -u www-data -e OC_PASS=integration-only nextcloud php occ user:add --password-from-env wt_retired
+"${COMPOSE[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U nextcloud -d nextcloud -c "INSERT INTO oc_worktracker_work (user_id,start_ts,end_ts,created_at,updated_at) VALUES ('wt_retired',1700000040,1700003640,1700000040,1700003640)"
+"${COMPOSE[@]}" exec -T -u www-data nextcloud php occ user:delete wt_retired
+marker="deleted_$(printf %s wt_retired | sha256sum | cut -c1-48)"
+test "$("${COMPOSE[@]}" exec -T -u www-data nextcloud php occ config:app:get worktracker "$marker")" = 1
+"${COMPOSE[@]}" exec -T -u www-data -e OC_PASS=integration-only nextcloud php occ user:add --password-from-env wt_retired
+WORKTRACKER_ACCOUNT_CHECK=1 python "$SCRIPT_DIR/api.py"
+
+test "$("${COMPOSE[@]}" exec -T db psql -U nextcloud -d nextcloud -Atc "SELECT count(*) FROM oc_worktracker_work WHERE user_id='wt_retired'")" = 1
+# Reinstall the code without deleting data, using a populated fixture.
+chmod -R a+rwX "$APP_COPY"
+"${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:remove --keep-data worktracker
+test ! -e "$APP_COPY/appinfo/info.xml"
+mkdir -p "$APP_COPY"
+tar -C "$SCRIPT_DIR/../.." --exclude=.git --exclude=.github --exclude=tests --exclude=scripts --exclude=vendor -cf - . | tar -C "$APP_COPY" -xf -
+"${COMPOSE[@]}" exec -T -u www-data nextcloud php occ app:enable worktracker
+test "$("${COMPOSE[@]}" exec -T -u www-data nextcloud php occ config:app:get worktracker installed_version)" = 1.0.18
+test "$("${COMPOSE[@]}" exec -T db psql -U nextcloud -d nextcloud -Atc "SELECT count(*) FROM oc_worktracker_work WHERE user_id='wt_retired'")" = 1
+WORKTRACKER_ACCOUNT_CHECK=1 python "$SCRIPT_DIR/api.py"
+echo "[SUCCESS] Neuinstallation, Datenbankmigration, API-Tests und Wiederinstallation mit Datenerhalt erfolgreich."
