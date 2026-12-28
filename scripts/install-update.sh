@@ -3,12 +3,12 @@ set -Eeuo pipefail
 
 APP_ID="worktracker"
 REPO="https://github.com/rankerson/nextcloud-worktracker.git"
-BRANCH="\${WORKTRACKER_BRANCH:-main}"
-CONTAINER="\${NEXTCLOUD_CONTAINER:-}"
+BRANCH="${WORKTRACKER_BRANCH:-main}"
+CONTAINER="${NEXTCLOUD_CONTAINER:-}"
 APP_ROOT="/var/www/html/custom_apps"
-APP_DIR="\${APP_ROOT}/\${APP_ID}"
+APP_DIR="${APP_ROOT}/${APP_ID}"
 WORK_DIR="$(mktemp -d)"
-BACKUP_DIR="\${WORKTRACKER_BACKUP_DIR:-/var/backups/nextcloud-worktracker}"
+BACKUP_DIR="${WORKTRACKER_BACKUP_DIR:-/var/backups/nextcloud-worktracker}"
 BACKUP_FILE=""
 CONTAINER_ARCHIVE="/tmp/worktracker-install-$$.tar.gz"
 MAINTENANCE_ENABLED=0
@@ -40,42 +40,42 @@ select_container() {
   fi
 
   log "Suche laufende Nextcloud-Container anhand des Docker-Images und prüfe anschließend occ/PHP."
-  while IFS=$'\t' read -r id name image; do
+  while IFS='|' read -r id name image; do
     [[ -n "$id" ]] || continue
-    [[ "\${image,,}" == *nextcloud* ]] || continue
+    [[ "${image,,}" == *nextcloud* ]] || continue
     if docker exec "$id" test -f /var/www/html/occ >/dev/null 2>&1 \
       && docker exec "$id" php -v >/dev/null 2>&1; then
       ids+=("$id")
       names+=("$name")
       images+=("$image")
     fi
-  done < <(docker ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}')
+  done < <(docker ps --no-trunc --format '{{.ID}}|{{.Names}}|{{.Image}}')
 
-  if ((\${#ids[@]} == 0)); then
+  if ((${#ids[@]} == 0)); then
     fail "Kein geeigneter laufender Nextcloud-Container gefunden. Falls Du ein eigenes Image verwendest, setze NEXTCLOUD_CONTAINER auf den Container-Namen. Es wird nichts installiert."
   fi
 
   log "Geeignete Container:"
-  for index in "\${!ids[@]}"; do
-    printf '  %d) %-30s Image: %s\n' "$((index + 1))" "\${names[$index]}" "\${images[$index]}"
+  for index in "${!ids[@]}"; do
+    printf '  %d) %-30s Image: %s\n' "$((index + 1))" "${names[$index]}" "${images[$index]}"
   done
 
-  if ((\${#ids[@]} == 1)); then
+  if ((${#ids[@]} == 1)); then
     choice=1
     log "Ein passender Container gefunden; dieser wird vorgeschlagen."
   else
     [[ -r /dev/tty && -w /dev/tty ]] \
       || fail "Mehrere passende Container gefunden. Bitte interaktiv starten oder NEXTCLOUD_CONTAINER explizit setzen. Es wird nichts installiert."
-    printf 'Bitte Zielcontainer auswählen [1-%d]: ' "\${#ids[@]}" > /dev/tty
+    printf 'Bitte Zielcontainer auswählen [1-%d]: ' "${#ids[@]}" > /dev/tty
     read -r choice < /dev/tty
-    [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= \${#ids[@]})) \
+    [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= ${#ids[@]})) \
       || fail "Ungültige Auswahl. Es wird nichts installiert."
   fi
 
   index=$((choice - 1))
-  CONTAINER="\${names[$index]}"
+  CONTAINER="${names[$index]}"
   validate_container "$CONTAINER"
-  log "Ausgewählter Zielcontainer: $CONTAINER (\${images[$index]})"
+  log "Ausgewählter Zielcontainer: $CONTAINER (${images[$index]})"
 }
 
 cleanup() {
@@ -109,8 +109,8 @@ cleanup() {
 
 command -v docker >/dev/null 2>&1 || fail "Docker wurde nicht gefunden."
 command -v git >/dev/null 2>&1 || fail "git wurde nicht gefunden."
-select_container
 trap cleanup EXIT
+select_container
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
