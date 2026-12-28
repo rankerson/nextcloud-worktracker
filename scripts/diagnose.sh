@@ -93,7 +93,7 @@ printf '\nApp-Metadaten:\n'
 docker exec "$CONTAINER" sh -c 'if [ -f /var/www/html/custom_apps/worktracker/appinfo/info.xml ]; then grep -E "<(id|name|version|min-version)>" /var/www/html/custom_apps/worktracker/appinfo/info.xml; else echo "Keine info.xml gefunden"; fi'
 
 printf '\n===== Datenbankkonfiguration (ohne Kennwort) und WorkTracker-Schema =====\n'
-docker exec -i -u www-data "$CONTAINER" php <<'PHP'
+if docker exec -i -u www-data "$CONTAINER" php <<'PHP'
 <?php
 $CONFIG = [];
 $configFile = '/var/www/html/config/config.php';
@@ -180,7 +180,9 @@ try {
     exit(3);
 }
 PHP
-if (( $? != 0 )); then
+then
+  :
+else
   warn "Datenbankschema konnte nicht ausgelesen werden."
 fi
 
