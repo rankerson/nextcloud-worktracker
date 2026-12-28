@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-CONTAINER="\${NEXTCLOUD_CONTAINER:-}"
+CONTAINER="${NEXTCLOUD_CONTAINER:-}"
 APP_ID="worktracker"
 
 log() { printf '[worktracker-diagnose] %s\n' "$*"; }
@@ -32,42 +32,42 @@ select_container() {
   fi
 
   log "Suche laufende Nextcloud-Container anhand des Docker-Images und prüfe occ/PHP."
-  while IFS=$'\t' read -r id name image; do
+  while IFS='|' read -r id name image; do
     [[ -n "$id" ]] || continue
-    [[ "\${image,,}" == *nextcloud* ]] || continue
+    [[ "${image,,}" == *nextcloud* ]] || continue
     if docker exec "$id" test -f /var/www/html/occ >/dev/null 2>&1 \
       && docker exec "$id" php -v >/dev/null 2>&1; then
       ids+=("$id")
       names+=("$name")
       images+=("$image")
     fi
-  done < <(docker ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}')
+  done < <(docker ps --no-trunc --format '{{.ID}}|{{.Names}}|{{.Image}}')
 
-  if ((\${#ids[@]} == 0)); then
+  if ((${#ids[@]} == 0)); then
     fail "Kein geeigneter laufender Nextcloud-Container gefunden. Bei einem eigenen Image NEXTCLOUD_CONTAINER setzen."
   fi
 
   log "Geeignete Container:"
-  for index in "\${!ids[@]}"; do
-    printf '  %d) %-30s Image: %s\n' "$((index + 1))" "\${names[$index]}" "\${images[$index]}"
+  for index in "${!ids[@]}"; do
+    printf '  %d) %-30s Image: %s\n' "$((index + 1))" "${names[$index]}" "${images[$index]}"
   done
 
-  if ((\${#ids[@]} == 1)); then
+  if ((${#ids[@]} == 1)); then
     choice=1
     log "Ein passender Container gefunden; dieser wird verwendet."
   else
     [[ -r /dev/tty && -w /dev/tty ]] \
       || fail "Mehrere passende Container gefunden. Interaktiv starten oder NEXTCLOUD_CONTAINER setzen."
-    printf 'Bitte zu untersuchenden Container auswählen [1-%d]: ' "\${#ids[@]}" > /dev/tty
+    printf 'Bitte zu untersuchenden Container auswählen [1-%d]: ' "${#ids[@]}" > /dev/tty
     read -r choice < /dev/tty
-    [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= \${#ids[@]})) \
+    [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= ${#ids[@]})) \
       || fail "Ungültige Auswahl."
   fi
 
   index=$((choice - 1))
-  CONTAINER="\${names[$index]}"
+  CONTAINER="${names[$index]}"
   validate_container "$CONTAINER"
-  log "Ausgewählter Container: $CONTAINER (\${images[$index]})"
+  log "Ausgewählter Container: $CONTAINER (${images[$index]})"
 }
 
 select_container
@@ -180,9 +180,8 @@ try {
     exit(3);
 }
 PHP
-DB_RC=$?
-if (( DB_RC != 0 )); then
-  warn "Datenbankschema konnte nicht ausgelesen werden (Exit-Code $DB_RC)."
+if (( $? != 0 )); then
+  warn "Datenbankschema konnte nicht ausgelesen werden."
 fi
 
 printf '\n===== Relevante letzte Nextcloud-Logeinträge =====\n'
