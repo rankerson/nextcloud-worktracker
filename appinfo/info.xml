@@ -1,31 +1,44 @@
 <?xml version="1.0"?>
-<info>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
   <id>worktracker</id>
   <name>Work Tracker</name>
-  <summary>Arbeitszeit, Pausen und Projektzeiten erfassen</summary>
-  <description>Mehrbenutzerfähige Arbeitszeit- und Projektzeiterfassung mit Dashboard-Widget, Auswertungen und Export.</description>
-  <version>1.0.17</version>
-  <licence>agpl</licence>
+  <summary>Track working time, breaks and project time in Nextcloud</summary>
+  <summary lang="de">Arbeitszeit, Pausen und Projektzeiten erfassen</summary>
+  <description>Record your working hours, breaks and project time directly in Nextcloud. Start and stop timers from the app or dashboard, correct historical entries and compare actual and quarter-hour-rounded durations. Manage personal, shared and administrator-managed global projects with WBS codes and validity dates. Export your own time entries as CSV or Excel files. Time records remain separate for each user. No external tracking service is required.</description>
+  <description lang="de">Arbeitszeit, Pausen und Projektzeiten direkt in Nextcloud erfassen, korrigieren, auswerten und als CSV oder Excel exportieren. Persönliche, freigegebene und globale Projekte verwalten.</description>
+  <version>1.0.18</version>
+  <licence>AGPL-3.0-or-later</licence>
   <author>rankerson</author>
   <namespace>WorkTracker</namespace>
+  <documentation>
+    <user>https://github.com/rankerson/nextcloud-worktracker/blob/main/README.md</user>
+    <admin>https://github.com/rankerson/nextcloud-worktracker/blob/main/README.md</admin>
+  </documentation>
   <category>organization</category>
   <website>https://github.com/rankerson/nextcloud-worktracker</website>
   <bugs>https://github.com/rankerson/nextcloud-worktracker/issues</bugs>
   <repository type="git">https://github.com/rankerson/nextcloud-worktracker</repository>
+  <donation type="other" title="Buy me a coffee">https://www.buymeacoffee.com/rankerson</donation>
   <dependencies>
-    <nextcloud min-version="35"/>
-    <php min-version="8.1"/>
+    <php min-version="8.3" min-int-size="64"/>
+    <lib>zip</lib>
+    <lib>mbstring</lib>
+    <nextcloud min-version="35" max-version="35"/>
   </dependencies>
+  <background-jobs>
+    <job>OCA\WorkTracker\BackgroundJob\DailySummaryJob</job>
+  </background-jobs>
+  <settings>
+    <admin>OCA\WorkTracker\Settings\Admin</admin>
+    <personal>OCA\WorkTracker\Settings\Personal</personal>
+  </settings>
   <navigations>
     <navigation>
       <name>Work Tracker</name>
       <route>worktracker.page.index</route>
-      <order>50</order>
       <icon>app.svg</icon>
+      <order>50</order>
       <type>link</type>
     </navigation>
   </navigations>
-  <background-jobs>
-    <job>OCA\WorkTracker\BackgroundJob\DailySummaryJob</job>
-  </background-jobs>
 </info>

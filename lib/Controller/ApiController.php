@@ -81,7 +81,7 @@ class ApiController extends Controller {
         try {
             $id = $this->projectService->create($this->uid(), $this->request->getParams());
             return new JSONResponse(['success' => true, 'id' => $id], 201);
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|\DomainException $e) {
             return new JSONResponse(['error' => $e->getMessage()], 400);
         }
     }
@@ -139,10 +139,7 @@ class ApiController extends Controller {
         } catch (\Throwable $e) {
             $this->logger->error('Failed to update time entry.', [
                 'app' => 'worktracker',
-                'userId' => $this->userSession->getUser()?->getUID(),
-                'entryType' => $type,
-                'entryId' => $id,
-                'exception' => $e,
+                'exceptionClass' => get_class($e),
             ]);
             return new JSONResponse(['error' => 'Die Zeitbuchung konnte nicht gespeichert werden.'], 500);
         }
@@ -172,6 +169,8 @@ class ApiController extends Controller {
         return new RawResponse($csv, 200, [
             'Content-Type' => 'text/csv; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="worktracker.csv"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -186,6 +185,8 @@ class ApiController extends Controller {
             return new RawResponse($xlsx, 200, [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'attachment; filename="worktracker.xlsx"',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
             ]);
         } catch (\InvalidArgumentException $e) {
             return new RawResponse($e->getMessage(), 400, [
@@ -194,8 +195,7 @@ class ApiController extends Controller {
         } catch (\Throwable $e) {
             $this->logger->error('Failed to generate XLSX export.', [
                 'app' => 'worktracker',
-                'userId' => $this->userSession->getUser()?->getUID(),
-                'exception' => $e,
+                'exceptionClass' => get_class($e),
             ]);
             return new RawResponse('Der Excel-Export konnte nicht erstellt werden. Bitte wende Dich an die Administration.', 500, [
                 'Content-Type' => 'text/plain; charset=utf-8',
@@ -215,9 +215,9 @@ class ApiController extends Controller {
     }
 
     private function range(): array {
-        $from = (int)$this->request->getParam('from', strtotime('first day of this month 00:00:00'));
-        $to = (int)$this->request->getParam('to', time() + 1);
-        if ($from <= 0 || $to <= $from || $to - $from > 3660 * 86400 || $to > time() + 3660 * 86400) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
+        $from = filter_var($this->request->getParam('from', strtotime('first day of this month 00:00:00')), FILTER_VALIDATE_INT);
+        $to = filter_var($this->request->getParam('to', time() + 1), FILTER_VALIDATE_INT);
+        if ($from === false || $to === false || $from <= 0 || $to <= $from || $to - $from > 3660 * 86400 || $to > time() + 3660 * 86400) throw new \InvalidArgumentException('Ungültiger Auswertungszeitraum.');
         return [$from, $to];
     }
 

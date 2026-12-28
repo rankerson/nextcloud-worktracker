@@ -30,5 +30,7 @@ services:
       NEXTCLOUD_ADMIN_USER: admin
       NEXTCLOUD_ADMIN_PASSWORD: integration-only
       NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    ports:
+      - "127.0.0.1::80"
     volumes:
       - ${WORKTRACKER_APP_PATH:-../..}:/var/www/html/custom_apps/worktracker

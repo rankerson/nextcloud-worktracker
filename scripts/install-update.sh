@@ -14,6 +14,9 @@ CONTAINER_ARCHIVE="/tmp/worktracker-install-$$.tar.gz"
 MAINTENANCE_ENABLED=0
 INSTALL_STARTED=0
 MIGRATION_STARTED=0
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then DRY_RUN=1; shift; fi
+[[ $# == 0 ]] || { echo "Usage: $0 [--dry-run]" >&2; exit 2; }
 
 log() { printf '[worktracker] %s\n' "$*"; }
 fail() { log "FEHLER: $*" >&2; exit 1; }
@@ -101,7 +104,7 @@ cleanup() {
     elif (( MAINTENANCE_ENABLED )); then
       docker exec -u www-data "$CONTAINER" php occ maintenance:mode --off || true
     fi
-    docker exec "$CONTAINER" rm -f "$CONTAINER_ARCHIVE" >/dev/null 2>&1 || true
+    if (( INSTALL_STARTED )); then docker exec "$CONTAINER" rm -f "$CONTAINER_ARCHIVE" >/dev/null 2>&1 || true; fi
   fi
   rm -rf "$WORK_DIR"
   exit "$rc"
@@ -112,23 +115,34 @@ command -v git >/dev/null 2>&1 || fail "git wurde nicht gefunden."
 trap cleanup EXIT
 select_container
 
-mkdir -p "$BACKUP_DIR"
-chmod 700 "$BACKUP_DIR"
-
 log "Prüfe Nextcloud im Container '$CONTAINER'."
 docker exec -u www-data "$CONTAINER" php occ status
+STATUS="$(docker exec -u www-data "$CONTAINER" php occ status --output=json)"
+docker exec -i "$CONTAINER" php -r '$s=json_decode(stream_get_contents(STDIN),true); if (!$s || empty($s["installed"]) || !empty($s["maintenance"]) || !empty($s["needsDbUpgrade"])) exit(1);' <<<"$STATUS" || fail "Nextcloud ist nicht bereit; bestehender Wartungsmodus bleibt unverändert."
 
 log "Lade Branch '$BRANCH'."
 git clone --depth 1 --branch "$BRANCH" "$REPO" "$WORK_DIR/repo"
 [[ -f "$WORK_DIR/repo/appinfo/info.xml" ]] || fail "Download enthält keine gültige Nextcloud-App."
 grep -q '<id>worktracker</id>' "$WORK_DIR/repo/appinfo/info.xml" || fail "App-ID stimmt nicht."
-tar -C "$WORK_DIR/repo" --exclude=.git -czf "$WORK_DIR/worktracker.tar.gz" .
+VERSION="$(sed -n 's/.*<version>\([^<]*\)<\/version>.*/\1/p' "$WORK_DIR/repo/appinfo/info.xml")"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "App-Version fehlt oder ist ungültig."
+INSTALLED="$(docker exec -u www-data "$CONTAINER" php occ config:app:get "$APP_ID" installed_version 2>/dev/null || true)"
+if [[ -n "$INSTALLED" ]]; then
+  docker exec "$CONTAINER" php -r 'exit(version_compare($argv[1], $argv[2], "<") ? 1 : 0);' "$VERSION" "$INSTALLED" || fail "Downgrade $INSTALLED → $VERSION nicht zulässig."
+fi
+log "Version: ${INSTALLED:-nicht installiert} → $VERSION; Commit: $(git -C "$WORK_DIR/repo" rev-parse HEAD)"
+if (( DRY_RUN )); then log "Dry-Run: keine Änderungen an App, Datenbank oder Wartungsmodus."; exit 0; fi
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+tar -C "$WORK_DIR/repo" --exclude=.git --exclude=.github --exclude=tests --exclude=scripts --exclude=vendor -czf "$WORK_DIR/worktracker.tar.gz" .
 
 if docker exec "$CONTAINER" test -d "$APP_DIR"; then
-  STAMP="$(date +%Y%m%d-%H%M%S)"
+  STAMP="$(date +%Y%m%d-%H%M%S)-$$"
   BACKUP_FILE="$BACKUP_DIR/worktracker-$STAMP.tar.gz"
   docker exec "$CONTAINER" tar -czf "$CONTAINER_ARCHIVE" -C "$APP_ROOT" "$APP_ID"
   docker cp "$CONTAINER:$CONTAINER_ARCHIVE" "$BACKUP_FILE"
+  chmod 600 "$BACKUP_FILE"
+  tar -tzf "$BACKUP_FILE" >/dev/null
   docker exec "$CONTAINER" rm -f "$CONTAINER_ARCHIVE"
   log "Code-Backup erstellt: $BACKUP_FILE"
 fi
@@ -151,6 +165,8 @@ MAINTENANCE_ENABLED=0
 MIGRATION_STARTED=1
 docker exec -u www-data "$CONTAINER" php occ upgrade
 docker exec -u www-data "$CONTAINER" php occ app:enable "$APP_ID"
-docker exec -u www-data "$CONTAINER" php occ app:list | grep -q "$APP_ID" || fail "App konnte nicht aktiviert werden."
+FINAL_VERSION="$(docker exec -u www-data "$CONTAINER" php occ config:app:get "$APP_ID" installed_version)"
+[[ "$FINAL_VERSION" == "$VERSION" ]] || fail "Installierte Version $FINAL_VERSION stimmt nicht mit $VERSION überein."
+docker exec -u www-data "$CONTAINER" php occ status
 
 log "Work Tracker wurde erfolgreich aus '$BRANCH' in '$CONTAINER' installiert/aktualisiert."

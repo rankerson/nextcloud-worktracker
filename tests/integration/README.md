@@ -8,7 +8,7 @@ These checks must run only against a disposable Nextcloud test instance with syn
 - PHP version supported by the selected Nextcloud release (the project test environment used PHP 8.5)
 - PostgreSQL or MariaDB supported by Nextcloud
 - Redis configured as the Nextcloud locking/cache backend
-- Work Tracker 1.0.17 installed from the branch under test
+- Work Tracker 1.0.18 installed from the branch under test (upgrade fixture starts at 1.0.17)
 
 ## Pre-flight
 
@@ -53,3 +53,9 @@ Use two synthetic Nextcloud users, Alice and Bob.
 ## Evidence
 
 Record the Nextcloud/PHP/database/Redis versions, exact branch commit, standalone App Code Checker output (if available), PHPUnit output, and results for each scenario. CI success alone is not evidence that these integration scenarios passed.
+
+## Automated CI coverage
+
+The CI workflow creates its own isolated Nextcloud, PostgreSQL and Redis containers and synthetic accounts. It exposes Nextcloud only on a dynamically assigned loopback port. The fresh fixture runs authenticated and anonymous application requests through a local OWASP ZAP passive proxy; the upgrade fixture starts at the known 1.0.17 commit and inserts a synthetic historical interval before upgrading.
+
+The API script checks project permissions, global admin boundaries, CSRF, account data isolation, overlaps, unchanged edits, minute precision, revoked-share historical corrections, CSV/XLSX, live transitions and concurrent start. Chromium checks native settings and DOM text escaping and captures light/dark/mobile screenshots. The workflow enables Nextcloud's app code checker before app activation. App disable/re-enable is exercised; a full app removal/reinstall and account retention workflow are still manual gates. No scan is launched against an externally provided server.

@@ -7,6 +7,12 @@ use OCA\WorkTracker\Service\TimeMath;
 use PHPUnit\Framework\TestCase;
 
 class TimeMathTest extends TestCase {
+    public function testMinuteTimestamp(): void {
+        self::assertSame(120, TimeMath::minuteTimestamp(179));
+        self::assertSame(180, TimeMath::minuteTimestamp(180));
+        self::assertSame(0, TimeMath::minuteTimestamp(59));
+    }
+
     public function testQuarterHourRounding(): void {
         $this->assertSame(0, TimeMath::roundToQuarterHour(449));
         $this->assertSame(900, TimeMath::roundToQuarterHour(450));

@@ -90,13 +90,13 @@
             heading.textContent = 'Arbeitszeit';
             work.append(heading);
 
-            const now = Math.floor(Date.now() / 1000);
+            const now = Math.floor(Date.now() / 60000) * 60;
             const workEntries = entries.filter(entry => entry.type === 'work');
             const workIntervals = workEntries.map(entry => ({
                 start: Math.max(range.from, Number(entry.start_ts)),
                 end: Math.min(range.to, Number(entry.end_ts ?? now)),
                 running: entry.end_ts === null,
-            })).filter(interval => interval.end > interval.start)
+            })).filter(interval => interval.end > interval.start || interval.running && interval.end === interval.start)
                 .sort((a, b) => a.start - b.start);
             if (workIntervals.length === 0) {
                 const empty = document.createElement('div');
@@ -195,7 +195,7 @@
                 row.append(details);
                 if (active) {
                     row.append(button('Projekt stoppen', () => request('projects/stop', 'POST'), 'danger'));
-                } else {
+                } else if (!Number(project.archived)) {
                     row.append(button('Start', () => request('projects/' + project.id + '/start', 'POST'), 'primary'));
                 }
                 target.append(row);

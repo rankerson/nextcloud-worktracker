@@ -19,7 +19,7 @@ class ExportService {
         $tz = new \DateTimeZone($timezone);
         foreach ($this->entries->list($uid, $from, $to) as $entry) {
             $start = (new \DateTimeImmutable('@' . (int)$entry['start_ts']))->setTimezone($tz);
-            $endTimestamp = (int)($entry['end_ts'] ?? time());
+            $endTimestamp = TimeMath::minuteTimestamp((int)($entry['end_ts'] ?? time()));
             $end = (new \DateTimeImmutable('@' . $endTimestamp))->setTimezone($tz);
             $duration = max(0, $endTimestamp - (int)$entry['start_ts']);
             $rounded = TimeMath::roundToQuarterHour($duration);
@@ -90,7 +90,7 @@ class ExportService {
                 foreach ($row as $c => $value) {
                     $ref = $this->columnName($c + 1) . ($r + 1);
                     if (is_int($value) || is_float($value)) $sheet .= '<c r="' . $ref . '"><v>' . $value . '</v></c>';
-                    else $sheet .= '<c r="' . $ref . '" t="inlineStr"><is><t xml:space="preserve">' . htmlspecialchars((string)$value, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</t></is></c>';
+                    else $sheet .= '<c r="' . $ref . '" t="inlineStr"><is><t xml:space="preserve">' . htmlspecialchars((string)$value, ENT_XML1 | ENT_QUOTES | ENT_DISALLOWED | ENT_SUBSTITUTE, 'UTF-8') . '</t></is></c>';
                 }
                 $sheet .= '</row>';
             }

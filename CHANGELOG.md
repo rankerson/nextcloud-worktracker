@@ -2,6 +2,17 @@
 
 All notable changes to Work Tracker are documented here.
 
+## 1.0.18 - 2026-12-28
+
+- Move personal project administration to native personal settings and global project administration to native administrative settings.
+- Add administrator-managed global projects and explicit archive state without changing the scope or IDs of existing personal projects.
+- Expose share management to project owners; preserve historical corrections when a share is revoked.
+- Use minute precision in booking display, collision validation and duration calculation; preserve historical raw timestamps.
+- Reject invalid ranges, restrict export size, escape XML-disallowed characters, remove sensitive error details and prevent caching downloads.
+- Correct the background-job constructor for Nextcloud 35 and avoid duplicate rows in lists of shared projects.
+- Validate Store metadata against the published schema and expand static, dependency, API and browser checks.
+- Improve the optional Docker installer's dry-run, version verification and backup handling.
+
 ## [1.0.17] - 2026-12-28
 
 ### Security

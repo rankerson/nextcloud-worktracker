@@ -95,7 +95,7 @@ class TimeTrackingService {
             throw new \DomainException('Projekt nicht gefunden oder nicht freigegeben.');
         }
         $today = (new \DateTimeImmutable('now', new \DateTimeZone($this->timezone($uid))))->format('Y-m-d');
-        if (($project['valid_from'] !== null && $project['valid_from'] > $today)
+        if ((bool)$project['archived'] || ($project['valid_from'] !== null && $project['valid_from'] > $today)
             || ($project['valid_until'] !== null && $project['valid_until'] < $today)) {
             throw new \DomainException('Das Projekt ist heute nicht gültig.');
         }
@@ -128,7 +128,7 @@ class TimeTrackingService {
     }
 
     public function getStatus(string $uid): array {
-        $now = time();
+        $now = $this->minuteTimestamp();
         $work = $this->getOpen('worktracker_work', $uid);
         $pause = $this->getOpen('worktracker_pauses', $uid);
         $project = $this->getOpen('worktracker_project_times', $uid);
@@ -145,7 +145,7 @@ class TimeTrackingService {
             'work_rounded_seconds' => TimeMath::roundToQuarterHour($gross),
             'pause_elapsed_seconds' => $pauseSeconds,
             'pause_rounded_seconds' => $pauseRounded,
-            'active_project_elapsed_seconds' => $project ? max(0, $now - (int)$project['start_ts']) : 0,
+            'active_project_elapsed_seconds' => $project ? max(0, $now - TimeMath::minuteTimestamp((int)$project['start_ts'])) : 0,
             'project_seconds' => $projectSeconds,
             'project_rounded_seconds' => $projectRounded,
             'server_time' => $now,
@@ -162,8 +162,8 @@ class TimeTrackingService {
         $result = $qb->executeQuery();
         $total = 0;
         while ($row = $result->fetch()) {
-            $pauseStart = (int)$row['start_ts'];
-            $pauseEnd = (int)($row['end_ts'] ?? $end);
+            $pauseStart = TimeMath::minuteTimestamp((int)$row['start_ts']);
+            $pauseEnd = TimeMath::minuteTimestamp((int)($row['end_ts'] ?? $end));
             if ($pauseStart >= $start && $pauseStart < $end) {
                 $total += TimeMath::roundToQuarterHour(max(0, $pauseEnd - $pauseStart));
             }
@@ -181,8 +181,8 @@ class TimeTrackingService {
         $result = $qb->executeQuery();
         $totals = [];
         while ($row = $result->fetch()) {
-            $s = max($start, (int)$row['start_ts']);
-            $e = min($end, (int)($row['end_ts'] ?? $end));
+            $s = max($start, TimeMath::minuteTimestamp((int)$row['start_ts']));
+            $e = min($end, TimeMath::minuteTimestamp((int)($row['end_ts'] ?? $end)));
             if ($e > $s) {
                 $id = (string)$row['project_id'];
                 $totals[$id] = ($totals[$id] ?? 0) + ($e - $s);
@@ -197,15 +197,17 @@ class TimeTrackingService {
     public function listProjects(string $uid, bool $includeExpired = false): array {
         $today = (new \DateTimeImmutable('now', new \DateTimeZone($this->timezone($uid))))->format('Y-m-d');
         $qb = $this->db->getQueryBuilder();
-        $qb->select('p.id', 'p.owner_uid', 'p.name', 'p.code', 'p.wbs', 'p.description',
-            'p.valid_from', 'p.valid_until', 'p.color', 'p.sort_order', 'p.is_shared')
+        $qb->selectDistinct(['p.id', 'p.owner_uid', 'p.name', 'p.code', 'p.wbs', 'p.description',
+            'p.valid_from', 'p.valid_until', 'p.color', 'p.sort_order', 'p.is_shared', 'p.is_global', 'p.archived'])
             ->from('worktracker_projects', 'p')
             ->leftJoin('p', 'worktracker_project_shares', 's', $qb->expr()->eq('p.id', 's.project_id'))
             ->where($qb->expr()->orX(
                 $qb->expr()->eq('p.owner_uid', $qb->createNamedParameter($uid)),
+                $qb->expr()->eq('p.is_global', $qb->createNamedParameter(1)),
                 $qb->expr()->eq('s.user_id', $qb->createNamedParameter($uid))
             ));
         if (!$includeExpired) {
+            $qb->andWhere($qb->expr()->eq('p.archived', $qb->createNamedParameter(0)));
             $qb->andWhere($qb->expr()->orX($qb->expr()->isNull('p.valid_from'), $qb->expr()->lte('p.valid_from', $qb->createNamedParameter($today))))
                 ->andWhere($qb->expr()->orX($qb->expr()->isNull('p.valid_until'), $qb->expr()->gte('p.valid_until', $qb->createNamedParameter($today))));
         }
@@ -213,6 +215,17 @@ class TimeTrackingService {
         $result = $qb->executeQuery();
         $rows = $result->fetchAll();
         $result->closeCursor();
+        foreach ($rows as &$row) {
+            // Share recipient IDs are visible only to the project owner.
+            if ($row['owner_uid'] !== $uid || (bool)$row['is_global']) continue;
+            $shares = $this->db->getQueryBuilder();
+            $shares->select('user_id')->from('worktracker_project_shares')
+                ->where($shares->expr()->eq('project_id', $shares->createNamedParameter((int)$row['id'])));
+            $shareResult = $shares->executeQuery();
+            $row['shared_with'] = array_column($shareResult->fetchAll(), 'user_id');
+            $shareResult->closeCursor();
+        }
+        unset($row);
         return $rows;
     }
 
@@ -223,6 +236,7 @@ class TimeTrackingService {
             ->where($qb->expr()->eq('p.id', $qb->createNamedParameter($id)))
             ->andWhere($qb->expr()->orX(
                 $qb->expr()->eq('p.owner_uid', $qb->createNamedParameter($uid)),
+                $qb->expr()->eq('p.is_global', $qb->createNamedParameter(1)),
                 $qb->expr()->eq('s.user_id', $qb->createNamedParameter($uid))
             ))->setMaxResults(1);
         $row = $qb->executeQuery()->fetch();
@@ -271,8 +285,8 @@ class TimeTrackingService {
         $result = $qb->executeQuery();
         $total = 0;
         while ($row = $result->fetch()) {
-            $s = max($start, (int)$row['start_ts']);
-            $e = min($end, (int)($row['end_ts'] ?? $end));
+            $s = max($start, TimeMath::minuteTimestamp((int)$row['start_ts']));
+            $e = min($end, TimeMath::minuteTimestamp((int)($row['end_ts'] ?? $end)));
             if ($e > $s) $total += $e - $s;
         }
         $result->closeCursor();
@@ -280,7 +294,7 @@ class TimeTrackingService {
     }
 
     private function minuteTimestamp(): int {
-        return intdiv(time(), 60) * 60;
+        return TimeMath::minuteTimestamp(time());
     }
 
     private function rebuildToday(string $uid): void {

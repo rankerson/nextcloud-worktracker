@@ -2,7 +2,9 @@
 
 /* Dashboard icon and clear active-project state. */
 .icon-worktracker {
-    background-image: url('../img/app.svg');
+    background-image: none;
+    background-color: currentColor;
+    mask: url('../img/app.svg') center / contain no-repeat;
 }
 .worktracker-project.active {
     padding: 6px 8px;

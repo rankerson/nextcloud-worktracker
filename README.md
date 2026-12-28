@@ -1,89 +1,77 @@
 # Nextcloud Work Tracker
 
-A multi-user time tracking app for Nextcloud 35+ with dashboard widget, project tracking, pause management, daily reporting and CSV/XLSX export.
-
-## Development status
-
-The canonical development branch is `main`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP 8.3 and 8.5, JavaScript and shell syntax, validates app metadata, audits Composer dependencies, runs PHPUnit and starts an isolated Nextcloud 35/PostgreSQL/Redis smoke-test environment.
-
-Automated syntax and unit tests do not replace integration testing against a real Nextcloud installation. Test upgrades and exports on a separate test instance before updating a production installation.
+Track work hours, breaks and project time in Nextcloud. Work Tracker supports multiple users, personal and shared projects, global projects, a dashboard widget, corrections, daily reporting and CSV/XLSX exports.
 
 ## Requirements
 
-- Nextcloud 35 or newer.
-- The PHP version required by the installed Nextcloud release (Nextcloud 35 requires PHP 8.3 or newer).
-- Docker Engine on the host for the supplied installation and diagnostic scripts.
-- A running Nextcloud container with `/var/www/html/occ` and PHP available.
-- Personal and optionally shared projects, with validity dates and extensible metadata (including WBS element).
-- Dashboard controls for work start/stop, pauses and project start/stop.
-- Dashboard and app page show daily start/end clock times, individually recorded pauses and gaps between separate working-time intervals as distinct work interruptions; the app page supports selecting a historical day.
-- A project can be started directly; this also starts the work interval when none is running.
-- Recorded entries can be edited and deleted with server-side ownership checks and explicit success/error feedback. Running intervals can be corrected without closing them.
-- Daily project totals show exact and rounded durations side by side; the app page provides previous/next-day navigation.
-- Starting a project automatically ends an active pause and stops the previously active project.
-- Project time is only recorded inside working intervals.
-- Multiple pauses per day; pauses can be entered and corrected individually with start/end timestamps.
-- Store exact timestamps and exact durations. Store rounded reporting values separately.
-- Rounding is to 15-minute increments, nearest quarter hour, with 7m30s rounded upward.
-- Work duration is rounded on the daily aggregate; each pause interval is rounded individually; project durations are rounded per project and calendar day.
-- Daily, weekly and arbitrary-period views; CSV and XLSX exports. Report export links update automatically when the selected date range changes. Both downloads are sent as raw HTTP responses so Nextcloud does not pass file contents through its JSON responder.
-- Per-user data isolation, with explicit sharing for shared projects.
-- Safe schema migrations and preservation of historical records across updates.
-- Nextcloud background jobs are best-effort; day boundaries are also handled lazily on subsequent requests so correctness does not depend on a job firing exactly at midnight.
+- Nextcloud 35 (the major version currently targeted and covered by CI).
+- A supported 64-bit PHP version (8.3–8.5 for Nextcloud 35), with zip and mbstring.
+- A Nextcloud-supported database. PostgreSQL is the integration-test target; other databases have not been independently verified.
+- Keep Nextcloud transactional file locking enabled; a shared locking backend such as Redis is recommended for multi-worker installations.
+- No Composer vendor directory or npm build is required at runtime.
 
-## Install / update
+The Store's published XML schema requires a Nextcloud maximum version; the declared maximum is 35 because later major versions have not yet been verified. Reassess it with every Nextcloud release.
 
-The installation script runs on the Docker host. It discovers running containers whose image name contains `nextcloud`, then verifies that each candidate contains `/var/www/html/occ` and can execute PHP. Database, Redis, proxy and AIO master containers are not offered because they do not pass these checks. The actual Nextcloud application container managed by AIO is a valid candidate.
+## Installation and updates
 
-Run the installer:
+**App Store:** publication is pending. Once approved and published, open Nextcloud's Apps page, search for Work Tracker and select Download and enable. The current development version is not a signed Store release.
+
+**Manual installation:** obtain the reviewed app package or source for the intended version. Extract the application into a configured writable app directory as `worktracker`; ensure the web server can read it. Enable it from Apps or run `occ app:enable worktracker` as the Nextcloud web-server user. For updates, back up the database and app code independently, replace only the app code, then run `occ upgrade` and verify the installed version. Do not copy development dependencies into a release package.
+
+**Optional Docker installer:** run on the Docker host. Download and inspect the script before invoking it. Explicitly select the correct Nextcloud application container.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
+curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh -o install-update.sh
+bash -n install-update.sh
+NEXTCLOUD_CONTAINER=nextcloud-test bash install-update.sh --dry-run
+NEXTCLOUD_CONTAINER=nextcloud-test bash install-update.sh
 ```
 
-If exactly one suitable container is found, the script proposes and selects it. If several are found, it displays their container names and images and asks which one to use. It stops without installing if the selection is ambiguous and no interactive terminal is available.
+The installer supports AIO and ordinary Docker deployments using the standard image layout. `WORKTRACKER_BRANCH` defaults to main; select a feature branch only on a test environment. The script creates an app-code backup under `/var/backups/nextcloud-worktracker` (override with `WORKTRACKER_BACKUP_DIR`); it does not back up the database. It prevents known downgrades and stops if Nextcloud is already in maintenance or requires a core upgrade. It restores code only before migration starts; after a migration failure, recover from a coordinated database/app backup rather than blindly downgrading. Keep backup permissions restricted.
 
-You can explicitly select a container, for example:
+## Configuration and project management
 
-```bash
-NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
-```
+Open **Settings → Personal → Additional settings → Work Tracker** to create and edit personal projects. Enter a name, optional code, WBS, description, and start/end validity dates. To share, enter the exact Nextcloud user IDs separated by commas. Recipients can book their own time against the project but cannot change or archive it. Revoking a share prevents new bookings; existing recorded time remains available and can be corrected without changing the historical project reference.
 
-The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects the branch from which the app code is installed; it defaults to `main`. This is independent of the branch from which you downloaded the installer. To install app code from a feature branch while testing a pull request, download the installer from main and set the target branch explicitly:
+Administrators can use **Settings → Administration → Additional settings → Work Tracker** to manage global projects available to all app users. A global project is not a shared time record: each user's bookings remain private to that user, including from other project users and ordinary app-level administrator requests. Scope is fixed at creation; existing personal projects remain personal. Archiving stops new live timers without removing historical references.
 
-```bash
-WORKTRACKER_BRANCH=<branch-name> bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
-```
+## Recording time
 
-Before replacing an existing installation, the script creates a code backup under `/var/backups/nextcloud-worktracker`. It enables maintenance mode, copies the app from the selected branch, runs `occ upgrade`, enables the app and turns maintenance mode off. On failure it attempts to restore the previous app code. Database backups remain the responsibility of the Nextcloud backup process.
+Use the app or the Nextcloud dashboard widget to start and stop working time, start or end a pause, or select a project. Starting a project opens work if necessary, ends a running pause and closes the previous project. Stopping work closes running project and pause intervals. Pauses and project time must be inside work and cannot overlap each other. Gaps between separate work intervals appear as work interruptions, not as pauses.
 
-## Read-only diagnostics
+Use the date selector to review historical days. Actual and rounded project durations appear side by side. New start/end timestamps are stored to the minute; the UI, collision comparisons and totals use minute precision. Older raw timestamps are retained to avoid altering original historical records; edited entries are normalized.
 
-After installing or updating the app, collect runtime and schema information with:
+### Rounding
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/diagnose.sh)
-```
+Rounding is to the nearest quarter hour (7 minutes 30 seconds rounds upward, so at minute precision 7 minutes rounds down and 8 minutes rounds up). Daily saved summaries round net work on the daily aggregate, each pause separately, and project time per project and local calendar day. A pause's rounded amount is assigned to its start day. The detailed CSV/XLSX export retains individual booking rows and shows per-row rounding; it is not the same as the daily aggregate.
 
-The diagnostic script uses the same container discovery and selection rules. It checks the app registration with `occ app:list` and `occ app:getpath`, which are available in Nextcloud 35; it does not rely on an `app:info` command. It reports Docker image and mounts, PHP modules, Nextcloud status, WorkTracker version and installation state, database type/host/name (never the password), and the WorkTracker table/column inventory when a supported PDO connection is available. It also prints the last 80 lines of the standard Nextcloud log if that file exists.
+### Corrections
 
-The diagnostic script is intended to be read-only: it does not install or enable apps, change configuration, run migrations, restart containers, or modify database records. Review its output before sharing it, because container names, mount paths, database names and log messages may contain environment-specific information.
+Select the relevant day, then add, edit or delete a booking. Enter the date and time to the minute. Entries must be within the current or past minutes, with a positive duration for manual bookings. Overlap checks exclude the edited entry itself, reject conflicting intervals across midnight, and prevent moving or deleting a work interval with dependent bookings. Historical project references remain intact. Timed actions started and stopped in the same minute may have zero duration.
 
-For a custom image or a host with multiple Nextcloud instances, select the target explicitly:
+## Export
 
-```bash
-NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/diagnose.sh)
-```
+Select From and To to generate CSV or Excel (.xlsx) download links. Downloads contain your own matching booking rows, start/end timestamps and exact/rounded durations in seconds (multiples of 60 for minute-precision durations). Formula-like CSV text is escaped and XLSX uses inline strings rather than formulas. The date range is limited to ten years and 50,000 entries; select a shorter period if necessary. The list includes entries that overlap the selected range.
 
-## Development target
+## Permissions, privacy and security
 
-Nextcloud 35+, the PHP version required by that release (8.3+ for Nextcloud 35), Nextcloud database abstraction and background jobs. The scripts support Docker-based deployments and are not tied to Nextcloud AIO.
+The app derives the user from the authenticated Nextcloud session, not a supplied user-ID parameter. Access checks are performed on the server for time entries, projects and sharing; global project mutations require a Nextcloud administrator. CSRF protection applies to mutation endpoints; download routes are authenticated, read-only and use private, non-cacheable responses. Named query parameters and Nextcloud's database and locking APIs are used.
 
+Records contain user IDs, timestamps, project information, shares and derived summaries in the Nextcloud database. Project names and metadata are shared with selected recipients or all app users for global projects; their time records are not shared. No analytics, external tracking service or background outbound requests are implemented by the app. Support and issue links are voluntary external navigation. When Nextcloud deletes an account while Work Tracker is enabled, the app records a retirement marker and denies subsequent Work Tracker requests for that UID. Existing records remain intact. An administrator must review retention and disposition before allowing a reused UID; do not reuse IDs if deletion occurred with the app disabled. The operator is responsible for backups, retention and privacy notices. Disabling an app is not data erasure.
 
-## Security and data integrity
+Report suspected vulnerabilities privately via [SECURITY.md](SECURITY.md). See the [security audit](docs/SECURITY-AUDIT.md) and [integration plan](tests/integration/README.md) for scope and known limitations.
 
-Time-tracking mutations are serialized per user through Nextcloud's locking provider and committed transactionally with their daily-summary updates. Manual intervals are checked for full interval overlap, including across local midnight, and pauses cannot overlap project-time bookings. Project-share replacements validate all recipients before changing existing shares and are transactional. CSV exports neutralize formula-like text cells; XLSX values are emitted as inline strings.
+## Troubleshooting
 
-## Release notes
+- If the app is not visible, verify it is enabled and its app directory is readable.
+- If an entry fails, check whether an overlapping booking or a dependent project or pause is blocking the change.
+- If a project is not available, verify its validity dates, archive status and sharing.
+- If XLSX fails, check PHP's zip extension.
+- If Docker is used, `scripts/diagnose.sh` collects read-only status, runtime and schema details. Review/redact local paths, account details and log content before sharing.
+- For unexpected errors, provide the app and Nextcloud versions, the steps to reproduce and sanitized messages without real time records or credentials.
 
-See [CHANGELOG.md](CHANGELOG.md) for changes in each release. Security issues should be reported privately using GitHub's vulnerability reporting feature where available; please do not publish exploit details in public issues.
+## Feedback and license
+
+[Repository](https://github.com/rankerson/nextcloud-worktracker) · [Bug reports and feature requests](https://github.com/rankerson/nextcloud-worktracker/issues) · [Support development](https://www.buymeacoffee.com/rankerson)
+
+Licensed under [AGPL-3.0-or-later](LICENSE). See the [changelog](CHANGELOG.md). The canonical development branch is `main`; no Store release has been published yet.

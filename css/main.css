@@ -225,3 +225,12 @@ body:has(#worktracker-app) #app-content-vue {
     color: var(--color-error);
     border-color: var(--color-error);
 }
+
+#worktracker-app .worktracker-title-icon {
+    display: inline-block;
+    background-color: currentColor;
+    mask: url('../img/app.svg') center / contain no-repeat;
+}
+.worktracker-settings .worktracker-project-form { max-width: 760px; }
+.worktracker-settings a:not(.worktracker-button) { text-decoration: underline; }
+.worktracker-settings h3, .worktracker-settings h4 { margin-top: 16px; }
