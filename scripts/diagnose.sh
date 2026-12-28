@@ -86,7 +86,20 @@ printf '\n===== Nextcloud-Status =====\n'
 docker exec -u www-data "$CONTAINER" php occ status || warn "occ status konnte nicht vollständig ausgeführt werden."
 
 printf '\n===== WorkTracker =====\n'
-docker exec -u www-data "$CONTAINER" php occ app:info "$APP_ID" 2>&1 || warn "WorkTracker ist möglicherweise noch nicht installiert."
+if APP_LIST="$(docker exec -u www-data "$CONTAINER" php occ app:list 2>&1)"; then
+  if ! printf '%s\n' "$APP_LIST" | grep -i -C 2 -E "^[[:space:]]*-[[:space:]]*${APP_ID}:"; then
+    warn "WorkTracker wurde in der Ausgabe von 'occ app:list' nicht gefunden."
+  fi
+else
+  warn "'occ app:list' konnte nicht ausgeführt werden."
+  printf '%s\n' "$APP_LIST"
+fi
+if APP_PATH="$(docker exec -u www-data "$CONTAINER" php occ app:getpath "$APP_ID" 2>&1)"; then
+  printf 'Registrierter App-Pfad: %s\n' "$APP_PATH"
+else
+  warn "Für WorkTracker ist aktuell kein App-Pfad registriert."
+  printf '%s\n' "$APP_PATH"
+fi
 printf '\nApp-Verzeichnis:\n'
 docker exec "$CONTAINER" sh -c 'if [ -d /var/www/html/custom_apps/worktracker ]; then ls -ld /var/www/html/custom_apps/worktracker; else echo "Nicht vorhanden: /var/www/html/custom_apps/worktracker"; fi'
 printf '\nApp-Metadaten:\n'
