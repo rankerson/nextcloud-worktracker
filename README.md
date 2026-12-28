@@ -4,7 +4,7 @@ A multi-user time tracking app for Nextcloud 35+ with dashboard widget, project 
 
 ## Development status
 
-The canonical development branch is \`main\`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP, JavaScript and shell syntax and runs the PHPUnit unit tests.
+The canonical development branch is `main`. The application includes dashboard controls, project management, day-level time entries, reporting and CSV/XLSX exports. GitHub Actions checks PHP, JavaScript and shell syntax and runs the PHPUnit unit tests.
 
 Automated syntax and unit tests do not replace integration testing against a real Nextcloud installation. Test upgrades and exports on a separate test instance before updating a production installation.
 
@@ -13,7 +13,7 @@ Automated syntax and unit tests do not replace integration testing against a rea
 - Nextcloud 35 or newer.
 - PHP 8.1 or newer.
 - Docker Engine on the host for the supplied installation and diagnostic scripts.
-- A running Nextcloud container with \`/var/www/html/occ\` and PHP available.
+- A running Nextcloud container with `/var/www/html/occ` and PHP available.
 - Personal and optionally shared projects, with validity dates and extensible metadata (including WBS element).
 - Dashboard controls for work start/stop, pauses and project start/stop.
 - Dashboard and app page show daily start/end clock times, individually recorded pauses and gaps between separate working-time intervals as distinct work interruptions; the app page supports selecting a historical day.
@@ -33,33 +33,33 @@ Automated syntax and unit tests do not replace integration testing against a rea
 
 ## Install / update
 
-The installation script runs on the Docker host. It discovers running containers whose image name contains \`nextcloud\`, then verifies that each candidate contains \`/var/www/html/occ\` and can execute PHP. Database, Redis, proxy and AIO master containers are not offered because they do not pass these checks. The actual Nextcloud application container managed by AIO is a valid candidate.
+The installation script runs on the Docker host. It discovers running containers whose image name contains `nextcloud`, then verifies that each candidate contains `/var/www/html/occ` and can execute PHP. Database, Redis, proxy and AIO master containers are not offered because they do not pass these checks. The actual Nextcloud application container managed by AIO is a valid candidate.
 
 Run the installer:
 
-\`\`\`bash
+```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
-\`\`\`
+```
 
 If exactly one suitable container is found, the script proposes and selects it. If several are found, it displays their container names and images and asks which one to use. It stops without installing if the selection is ambiguous and no interactive terminal is available.
 
 You can explicitly select a container, for example:
 
-\`\`\`bash
+```bash
 NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/install-update.sh)
-\`\`\`
+```
 
-The same variable can be used when the container uses a custom image whose name does not contain \`nextcloud\`. The selected container must still be running and contain \`/var/www/html/occ\` with PHP available. The optional \`WORKTRACKER_BRANCH\` variable selects a Git branch; it defaults to \`main\`.
+The same variable can be used when the container uses a custom image whose name does not contain `nextcloud`. The selected container must still be running and contain `/var/www/html/occ` with PHP available. The optional `WORKTRACKER_BRANCH` variable selects a Git branch; it defaults to `main`.
 
-Before replacing an existing installation, the script creates a code backup under \`/var/backups/nextcloud-worktracker\`. It enables maintenance mode, copies the app from the selected branch, runs \`occ upgrade\`, enables the app and turns maintenance mode off. On failure it attempts to restore the previous app code. Database backups remain the responsibility of the Nextcloud backup process.
+Before replacing an existing installation, the script creates a code backup under `/var/backups/nextcloud-worktracker`. It enables maintenance mode, copies the app from the selected branch, runs `occ upgrade`, enables the app and turns maintenance mode off. On failure it attempts to restore the previous app code. Database backups remain the responsibility of the Nextcloud backup process.
 
 ## Read-only diagnostics
 
 After installing or updating the app, collect runtime and schema information with:
 
-\`\`\`bash
+```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/diagnose.sh)
-\`\`\`
+```
 
 The diagnostic script uses the same container discovery and selection rules. It reports Docker image and mounts, PHP modules, Nextcloud status, WorkTracker version and installation state, database type/host/name (never the password), and the WorkTracker table/column inventory when a supported PDO connection is available. It also prints the last 80 lines of the standard Nextcloud log if that file exists.
 
@@ -67,9 +67,9 @@ The diagnostic script is intended to be read-only: it does not install or enable
 
 For a custom image or a host with multiple Nextcloud instances, select the target explicitly:
 
-\`\`\`bash
+```bash
 NEXTCLOUD_CONTAINER=nextcloud-test bash <(curl -fsSL https://raw.githubusercontent.com/rankerson/nextcloud-worktracker/main/scripts/diagnose.sh)
-\`\`\`
+```
 
 ## Development target
 
